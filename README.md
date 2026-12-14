@@ -14,6 +14,8 @@ Hamleler ücretsiz, herkese açık [ntfy.sh](https://ntfy.sh) üzerinden taşın
 
 **Özelleştirme:** ⚙ Ayarlar'dan 6 tahta teması (Ahşap, Turnuva, Okyanus, Neon, Gece, Mermer), 3 taş stili, ses ve efektler açılıp kapatılabilir.
 
+**Sesler:** Ahşap tahtada ahşap taşların gerçek kayıtlarından üç paket (A Turnuva, B Kulüp, C Derin) ve eski sesler. Paketi ⚙ Ayarlar → Ses paketi'nden seç; dinlemek için `sounds/packs/preview.html` dosyasını tarayıcıda aç. Tüm kaynaklar Creative Commons 0 (kamu malı): `sounds/packs/LICENSES.md`. Sesleri yeniden üretmek için `tools/sesler/`.
+
 ### Kendi sıralama sunucunu kurmak
 
 `server/` klasörünü bir Linux sunucuya kopyalayıp root olarak `bash install.sh` çalıştır: Node.js'i (gerekirse) kurar, `sidechess` adında bir systemd servisi açar ve 8787 portunu dinler. Sonra `hooks/register.tsx` içindeki `LEADERS` adresini kendi sunucuna çevir.
