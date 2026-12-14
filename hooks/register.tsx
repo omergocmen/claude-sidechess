@@ -2,7 +2,8 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Leader, Profile, Settings, Ui } from '../types'
-import { type Side, legalMoves, replay, sqName } from './chess.ts'
+import { type Side, legalMoves, materialOf, replay, sqName } from './chess.ts'
+import { moveLines, pairWidth } from './movelist.ts'
 import { PIECE_SETS, SOUND_PACKS, THEMES, cleanSettings, inkOf } from './style.ts'
 import { type Sound, soundAsset, soundOfSan } from './sounds.ts'
 import { bannerSvg, squareSvg, tallSquareSvg } from './svgboard.ts'
@@ -1122,14 +1123,6 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
     } else if (myTurn) status = gs.outcome.over === false && gs.outcome.check ? 'Şah! Sıra sende.' : 'Sıra sende.'
     else status = `${opp.nick} düşünüyor…`
 
-    const sans = gs.sans
-    const movesText: string[] = []
-    for (let i = Math.max(0, sans.length - 16); i < sans.length; i++) {
-      if (i % 2 === 0) movesText.push(`${i / 2 + 1}. ${sans[i]}`)
-      else if (i === Math.max(0, sans.length - 16)) movesText.push(`${(i + 1) / 2}… ${sans[i]}`)
-      else movesText[movesText.length - 1] += ` ${sans[i]}`
-    }
-
     const promo = ui.promo
     const pieceStyle = settings.pieces === 'harf' ? 'letter' : settings.pieces === 'cizgi' ? 'flat' : 'staunton'
     const lastSan = gs.sans[gs.sans.length - 1] ?? ''
@@ -1208,20 +1201,77 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
           />
         </Box>
       ) : null
-    const playerBar = (nick: string, rating: number, color: string, turn: boolean) => (
-      <Box flexDirection="row" justifyContent="space-between" width={Svg ? 8 * k : undefined} paddingY={0}>
-        <Text>
-          <Text bold>{nick}</Text>
-          <Text dimColor> ({rating}) · {color}</Text>
-        </Text>
-        {turn && !gs.over ? <Text bold color="green">● hamle sırası</Text> : <Text> </Text>}
+    // chess.com's bars: who, their colour, what they took and by how much
+    // they lead, and on the right a box that lights while they are to move.
+    const material = materialOf(gs.pos.board)
+    const barWidth = Svg ? 8 * k : undefined
+    const playerBar = (key: string, nick: string, rating: number, color: Side) => {
+      const took = color === 'w' ? material.byWhite : material.byBlack
+      const lead = color === 'w' ? material.lead : -material.lead
+      const turn = !gs.over && gs.pos.turn === color
+      const name = color === 'w' ? 'Beyaz' : 'Siyah'
+      return (
+        <Box key={key} flexDirection="row" justifyContent="space-between" alignItems="center" width={barWidth}>
+          <Box flexDirection="row" gap={1} alignItems="center">
+            {Svg ? (
+              <Box width={4} height={2} justifyContent="center" alignItems="center" backgroundColor={color === 'w' ? '#EEEED2' : '#3C3A37'}>
+                <Text size="heading" color={color === 'w' ? '#3C3A37' : '#EEEED2'}>♚</Text>
+              </Box>
+            ) : null}
+            <Box flexDirection="column">
+              <Text>
+                <Text bold>{nick}</Text>
+                <Text dimColor> ({rating})</Text>
+              </Text>
+              {Svg || took.length ? (
+                <Text dimColor>
+                  {took.map(p => GLYPH[p]).join('') || ' '}
+                  {lead > 0 ? ` +${lead}` : ''}
+                </Text>
+              ) : null}
+            </Box>
+          </Box>
+          <Box paddingX={1} backgroundColor={turn ? '#EEEED2' : undefined}>
+            <Text bold={turn} color={turn ? '#262421' : undefined} dimColor={!turn}>
+              {turn ? `● ${name}` : name}
+            </Text>
+          </Box>
+        </Box>
+      )
+    }
+    const listWidth = Svg ? 8 * k : bodyColumns - 2
+    const lines = moveLines(gs.sans, Math.floor((listWidth + 2) / (pairWidth(gs.sans.length) + 2)), Svg ? 4 : 3)
+    const moveList = lines.length ? (
+      <Box key="moves" flexDirection="column" width={barWidth}>
+        {lines.map((segs, i) => (
+          <Text key={`ml${i}`} mono dimColor={i < lines.length - 1}>
+            {segs.map((s, j) => (s.last ? <Text key={`l${j}`} bold inverse>{s.t}</Text> : s.t))}
+          </Text>
+        ))}
+      </Box>
+    ) : null
+    const buttons = gs.over ? (
+      <Box key="actions" flexDirection="row" gap={1}>
+        {room.left ? null : (
+          <Button key="rematch" variant="primary" onPress={() => rematch($)}>
+            {room.votes.includes(room.me) ? 'Rövanş bekleniyor…' : room.votes.length ? 'Rövanşı kabul et' : 'Rövanş'}
+          </Button>
+        )}
+        <Button key="quick-again" onPress={() => leave($).then(() => quickMatch($))}>Yeni rakip</Button>
+        <Button key="lobby" onPress={() => leave($)}>Lobi</Button>
+      </Box>
+    ) : (
+      <Box key="actions" flexDirection="row" gap={1}>
+        <Button key="resign" onPress={() => resign($)}>Teslim ol</Button>
+        <Button key="leave" onPress={() => leave($)}>Çık</Button>
       </Box>
     )
 
     return (
       <Box flexDirection="column" gap={1}>
-        {playerBar(opp.nick, opp.r, side === 'w' ? 'siyah' : 'beyaz', !myTurn)}
         {banner}
+        <Box flexDirection="column" gap="xs">
+        {playerBar('bar-top', opp.nick, opp.r, side === 'w' ? 'b' : 'w')}
         {svgBoard ?? (cellBoard && Client ? (
           <Box marginY={1}>
             <Client key="board" module="./board.tsx" props={boardProps} />
@@ -1248,7 +1298,8 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
           </Box>
         </Box>
         ))}
-        {playerBar(profile.nick, profile.rating, side === 'w' ? 'beyaz' : 'siyah', myTurn)}
+        {playerBar('bar-bottom', profile.nick, profile.rating, side)}
+        </Box>
         <Text bold={myTurn || gs.over}>{status}</Text>
         {promo ? (
           <Box flexDirection="row" gap={1}>
@@ -1260,27 +1311,10 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
             ))}
           </Box>
         ) : null}
-        {movesText.length ? <Text dimColor wrap="wrap">{movesText.join('  ')}</Text> : null}
+        {buttons}
+        {moveList}
         {room.note ? <Text dimColor>{room.note}</Text> : null}
         {errorRow}
-        <Box flexDirection="row" gap={1}>
-          {gs.over ? (
-            <>
-              {room.left ? <Text> </Text> : (
-                <Button key="rematch" variant="primary" onPress={() => rematch($)}>
-                  {room.votes.includes(room.me) ? 'Rövanş bekleniyor…' : room.votes.length ? 'Rövanşı kabul et' : 'Rövanş'}
-                </Button>
-              )}
-              <Button key="quick-again" onPress={() => leave($).then(() => quickMatch($))}>Yeni rakip</Button>
-              <Button key="lobby" onPress={() => leave($)}>Lobi</Button>
-            </>
-          ) : (
-            <>
-              <Button key="resign" onPress={() => resign($)}>Teslim ol</Button>
-              <Button key="leave" onPress={() => leave($)}>Çık</Button>
-            </>
-          )}
-        </Box>
       </Box>
     )
   }

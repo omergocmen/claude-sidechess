@@ -366,3 +366,25 @@ export function replay(moves: readonly string[]): Replay {
   knownLegal.set(pos, legal)
   return remember(key, { pos, sans, last, outcome: outcomeOf(pos, keys), applied, keys, moves: [...moves] })
 }
+
+const VALUE: Record<string, number> = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 }
+const FULL_SET: Record<string, number> = { p: 8, n: 2, b: 2, r: 2, q: 1 }
+
+/** What each side has taken, by counting what is missing from the board,
+ * strongest first (a promoted pawn counts as taken, as on chess.com), and
+ * how far white is ahead in material. */
+export function materialOf(board: readonly (string | null)[]): { byWhite: string[]; byBlack: string[]; lead: number } {
+  const count: Record<string, number> = {}
+  let lead = 0
+  for (const p of board) {
+    if (!p) continue
+    count[p] = (count[p] ?? 0) + 1
+    lead += (p === p.toUpperCase() ? 1 : -1) * (VALUE[p.toLowerCase()] ?? 0)
+  }
+  const missing = (side: 'w' | 'b') =>
+    ['q', 'r', 'b', 'n', 'p'].flatMap(t => {
+      const letter = side === 'w' ? t.toUpperCase() : t
+      return Array.from({ length: Math.max(0, (FULL_SET[t] ?? 0) - (count[letter] ?? 0)) }, () => letter)
+    })
+  return { byWhite: missing('b'), byBlack: missing('w'), lead }
+}

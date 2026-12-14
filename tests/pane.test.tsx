@@ -4,6 +4,8 @@ import type { Mounted as MountedOf } from 'claude-code/testing'
 import { tallSquareSvg } from '../hooks/svgboard.ts'
 import { SOUND_PACKS, THEMES, cleanSettings } from '../hooks/style.ts'
 import { SOUNDS, soundAsset, soundOfSan } from '../hooks/sounds.ts'
+import { materialOf, replay } from '../hooks/chess.ts'
+import { moveLines } from '../hooks/movelist.ts'
 
 const PANE = {
   plugin: 'sidechess',
@@ -116,7 +118,7 @@ test('quick match: nobody online, a rated opponent takes the seat and the game p
   const [from, to] = white ? ['e2', 'e4'] : ['e7', 'e5']
   await drag(ui, from, to, white)
   await clock.settle()
-  expect(await ui.find({ type: 'Text', text: white ? /1\. e4/ : /1\. \S+ e5/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: white ? /1\. e4/ : /1\. \S+\s+e5/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /düşünüyor/ })).toBeDefined()
 
   // The opponent answers within its thinking time.
@@ -134,7 +136,7 @@ test('quick match: nobody online, a rated opponent takes the seat and the game p
   }
   await ui2.post({ t: 'up', i: disp(to2), from: disp(from2) }, { in: 'board' })
   await clock.settle()
-  expect(await ui2.find({ type: 'Text', text: white ? /2\. d4/ : /2\. \S+ d6/ })).toBeDefined()
+  expect(await ui2.find({ type: 'Text', text: white ? /2\. d4/ : /2\. \S+\s+d6/ })).toBeDefined()
   for (let i = 0; i < 12; i++) await clock.advance(1000)
 
   // Resigning ends the game and moves the rating.
@@ -242,7 +244,8 @@ test('quick match finds a waiting human, joins, and plays over the relay', async
   post(ROOM, { v: 1, t: 'move', p: 'someone-else', g: 0, n: 2, m: 'e2e4' })
   post(ROOM, { v: 1, t: 'move', p: OPP, g: 0, n: 2, m: 'c2c4' })
   for (let i = 0; i < 2; i++) await clock.advance(3600)
-  expect(await ui.find({ type: 'Text', text: /1\. d4 d5\s+2\. c4/ })).toBeDefined()
+  // The move list keeps its columns, numbered pairs of one width.
+  expect(await ui.find({ type: 'Text', text: /^1\. d4 +d5 +2\. c4$/ })).toBeDefined()
 
   // Surfaces with no cell board draw squares as buttons.
   for (const surface of ['vscode', 'mobile'] as const) {
@@ -290,6 +293,28 @@ test('every square picture stays under the Svg limit', () => {
     })
     expect(source.length).toBeLessThan(131072)
   }
+})
+
+test('the player bars count what each side took and who leads', () => {
+  expect(materialOf(replay([]).pos.board)).toEqual({ byWhite: [], byBlack: [], lead: 0 })
+  // Pawn for pawn: even.
+  expect(materialOf(replay(['e2e4', 'd7d5', 'e4d5', 'd8d5']).pos.board)).toEqual({ byWhite: ['p'], byBlack: ['P'], lead: 0 })
+  // A pawn takes the rook and becomes a queen: the pawn counts as taken.
+  const m = materialOf(replay(['e2e4', 'd7d5', 'e4d5', 'c7c6', 'd5c6', 'g8f6', 'c6b7', 'e7e6', 'b7a8q']).pos.board)
+  expect(m.byWhite).toEqual(['r', 'p', 'p', 'p'])
+  expect(m.byBlack).toEqual(['P'])
+  expect(m.lead).toBe(16)
+})
+
+test('the move list keeps numbered pairs in columns and marks the last move', () => {
+  const sans = ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5']
+  const text = (segs: { t: string }[]) => segs.map(s => s.t).join('')
+  const lines = moveLines(sans, 2, 4)
+  expect(lines.map(text)).toEqual(['1. e4      e5      2. Nf3     Nc6', '3. Bb5'])
+  expect(lines[1]!.filter(s => 'last' in s).map(s => s.t)).toEqual(['Bb5'])
+  // Only the newest lines are kept.
+  expect(moveLines(sans, 1, 2).map(text)).toEqual(['2. Nf3     Nc6', '3. Bb5'])
+  expect(moveLines([], 3, 4)).toEqual([])
 })
 
 test('a move sounds by what it is: check, castling, promotion, capture', () => {
