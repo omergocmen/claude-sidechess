@@ -1,0 +1,8 @@
+{
+  "name": "sidechess",
+  "version": "0.1.0",
+  "description": "Claude kod yazarken yan panelde online satranç: hızlı eşleşme, oda kodu, rakip yoksa puanına yakın bot.",
+  "types": "./types/index.d.ts",
+  "license": "MIT",
+  "author": { "name": "Ömer" }
+}
