@@ -228,7 +228,14 @@ export function makeMove(pos: Position, m: Move): Position {
   }
 }
 
+// The legal moves of positions a game replay ended on: the board drawn,
+// asked again on every redraw. Nothing else is kept, so the bot's search
+// leaves no trace here.
+const knownLegal = new WeakMap<Position, Move[]>()
+
 export function legalMoves(pos: Position): Move[] {
+  const known = knownLegal.get(pos)
+  if (known) return known
   return pseudoMoves(pos).filter(m => {
     const next = makeMove(pos, m)
     const k = kingSq(next.board, pos.turn)
@@ -315,14 +322,37 @@ export function outcomeOf(pos: Position, keys: string[]): Outcome {
   return { over: false, check }
 }
 
+type Run = Replay & { keys: readonly string[]; moves: readonly string[] }
+
+// Replays done lately, by their moves: every redraw and every message asks
+// for the same game again, most often with one move more. Results are
+// shared, so nothing that reads them may change them.
+const runs = new Map<string, Run>()
+const RUNS_KEPT = 12
+
+function remember(key: string, run: Run): Run {
+  runs.delete(key)
+  runs.set(key, run)
+  if (runs.size > RUNS_KEPT) runs.delete(runs.keys().next().value as string)
+  return run
+}
+
 /** Plays a list of UCI moves from the start; stops at the first illegal one. */
 export function replay(moves: readonly string[]): Replay {
-  let pos = startPosition()
-  const sans: string[] = []
-  const keys = [positionKey(pos)]
-  let last: Move | null = null
-  let applied = 0
-  for (const uci of moves) {
+  const key = moves.join(' ')
+  const hit = runs.get(key)
+  if (hit) return remember(key, hit)
+  // Carry on from the longest game already played that this one starts with.
+  let from: Run | null = null
+  for (const run of runs.values()) {
+    if (run.applied === run.moves.length && run.moves.length <= moves.length && (!from || run.moves.length > from.moves.length) && run.moves.every((m, i) => m === moves[i])) from = run
+  }
+  let pos = from ? from.pos : startPosition()
+  const sans: string[] = from ? [...from.sans] : []
+  const keys = from ? [...from.keys] : [positionKey(pos)]
+  let last: Move | null = from ? from.last : null
+  let applied = from ? from.applied : 0
+  for (const uci of moves.slice(applied)) {
     const legal = legalMoves(pos)
     const m = legal.find(x => toUci(x) === uci)
     if (!m) break
@@ -332,5 +362,7 @@ export function replay(moves: readonly string[]): Replay {
     last = m
     applied++
   }
-  return { pos, sans, last, outcome: outcomeOf(pos, keys), applied }
+  const legal = legalMoves(pos)
+  knownLegal.set(pos, legal)
+  return remember(key, { pos, sans, last, outcome: outcomeOf(pos, keys), applied, keys, moves: [...moves] })
 }
