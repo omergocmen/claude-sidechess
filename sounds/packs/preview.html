@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>sidechess · ses paketleri</title>
+<style>
+  :root { color-scheme: dark; --bg: #262421; --card: #302e2b; --line: #3c3a37; --ink: #e8e6e3; --dim: #9e9b97; --accent: #81b64c; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, "Segoe UI", Roboto, Arial, sans-serif; }
+  main { max-width: 1080px; margin: 0 auto; padding: 28px 20px 48px; }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  p.lead { color: var(--dim); margin: 0 0 22px; }
+  .packs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 22px; }
+  .pack { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; }
+  .pack h2 { font-size: 17px; margin: 0 0 6px; display: flex; align-items: baseline; gap: 8px; }
+  .pack h2 span { color: var(--dim); font-size: 13px; font-weight: 500; }
+  .pack p { margin: 0 0 12px; color: #cfccc8; font-size: 13.5px; flex: 1; }
+  table { width: 100%; border-collapse: collapse; background: var(--card); border-radius: 10px; overflow: hidden; border: 1px solid var(--line); }
+  th, td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: center; }
+  th { font-size: 13px; color: var(--dim); font-weight: 600; background: #2a2825; }
+  td.ev { text-align: left; white-space: nowrap; }
+  td.ev small { display: block; color: var(--dim); font-size: 12px; }
+  tr:last-child td { border-bottom: 0; }
+  button { font: inherit; cursor: pointer; border: 0; border-radius: 6px; padding: 6px 12px; background: #45423e; color: var(--ink); min-width: 64px; }
+  button:hover { background: #55524d; }
+  button.on { background: var(--accent); color: #fff; }
+  button.seq { width: 100%; background: var(--accent); color: #fff; font-weight: 600; }
+  button.seq:hover { filter: brightness(1.08); }
+  .note { color: var(--dim); font-size: 13px; margin-top: 18px; }
+  code { background: #1f1d1b; padding: 1px 5px; border-radius: 4px; }
+  @media (max-width: 820px) { .packs { grid-template-columns: 1fr 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Ses paketleri: dinle ve seç</h1>
+  <p class="lead">A, B ve C, ahşap taşların ve ahşap tahtanın gerçek kayıtlarından (yalnızca CC0) kesildi. "Eski", şimdiki sentez seslerdir, karşılaştırmak için. Seçimini modda <b>⚙ Ayarlar → Ses paketi</b>'nden yap; varsayılan A.</p>
+
+  <div class="packs">
+    <div class="pack">
+      <h2>A <span>Turnuva</span></h2>
+      <p>Sıcak, dolgun bir ahşap "tok": tam boy turnuva takımı, kalın tahta. Alma sesinde önce taşların birbirine çarpması, ardından tahtaya iniş. Şah: sert bir vuruş ve hafif bir ikinci tık. Kaybedince şah devrilip yuvarlanır. chess.com hissine en yakın olanı.</p>
+      <button class="seq" data-seq="A">▶ Örnek oyun</button>
+    </div>
+    <div class="pack">
+      <h2>B <span>Kulüp</span></h2>
+      <p>Kuru, parlak, kısa bir "tık": ince taşlar, sert tahta. Daha çıtır ve hızlı; blitz'e yakışır. Alma iki kısa tık, rok iki konma. Kaybedince taş sekerek düşer: giderek kısılan tıklar.</p>
+      <button class="seq" data-seq="B">▶ Örnek oyun</button>
+    </div>
+    <div class="pack">
+      <h2>C <span>Derin</span></h2>
+      <p>Alçak, yumuşak, tok bir "tok": ağır taşlar, keçeli tabanlar gibi. Uzun oturumda yormayan, sakin bir paket. Alma ağır ve dolgun; kaybedince ağır bir vuruş, ardından devrilen taş.</p>
+      <button class="seq" data-seq="C">▶ Örnek oyun</button>
+    </div>
+    <div class="pack">
+      <h2>Eski <span>sentez</span></h2>
+      <p>Modun şimdiye kadarki sesleri, bilgisayarda üretilmiş. Rok ve terfi için ayrı ses yoktu; ikisi de hamle sesini çalar.</p>
+      <button class="seq" data-seq="eski">▶ Örnek oyun</button>
+    </div>
+  </div>
+
+  <table>
+    <thead><tr><th style="text-align:left">Olay</th><th>A · Turnuva</th><th>B · Kulüp</th><th>C · Derin</th><th>Eski</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+
+  <p class="note">Her paket aynı ses düzeyine getirildi: tepe en çok −1 dBFS, K ağırlıklı 100 ms'de −20 LUFS. "Seçme" bilerek 9 dB kısık. Kaynaklar ve lisanslar: <code>LICENSES.md</code>. Sayfa, dosyaları bulunduğu klasörden okur: repo içinde açman yeterli.</p>
+</main>
+<script>
+  const EVENTS = [
+    ['move', 'Hamle', 'taş bir kareye konur'],
+    ['capture', 'Alma', 'taş alınır'],
+    ['check', 'Şah', 'şah çekilir'],
+    ['castle', 'Rok', 'şah ve kale'],
+    ['promote', 'Terfi', 'piyon terfi eder'],
+    ['select', 'Seçme', 'taşa tıklanır (çok hafif)'],
+    ['start', 'Oyun başı', 'yeni oyun'],
+    ['found', 'Rakip bulundu', 'eşleşme'],
+    ['win', 'Kazanma', ''],
+    ['lose', 'Kaybetme', ''],
+    ['draw', 'Beraberlik', ''],
+  ]
+  const PACKS = ['A', 'B', 'C', 'eski']
+  const cache = new Map()
+  const audio = (pack, ev) => {
+    const src = `${pack}/${ev}.wav`
+    if (!cache.has(src)) { const a = new Audio(src); a.preload = 'auto'; cache.set(src, a) }
+    return cache.get(src)
+  }
+  const play = (pack, ev, btn) => {
+    const a = audio(pack, ev).cloneNode()
+    if (btn) { btn.classList.add('on'); a.addEventListener('ended', () => btn.classList.remove('on')) }
+    return a.play().catch(() => btn && btn.classList.remove('on'))
+  }
+  const rows = document.getElementById('rows')
+  for (const [ev, name, what] of EVENTS) {
+    const tr = document.createElement('tr')
+    tr.innerHTML = `<td class="ev">${name}<small>${what || ev}</small></td>`
+    for (const p of PACKS) {
+      const td = document.createElement('td')
+      const b = document.createElement('button')
+      b.textContent = '▶'
+      b.dataset.pack = p; b.dataset.ev = ev
+      b.title = `${p}/${ev}.wav`
+      b.onclick = () => play(p, ev, b)
+      td.appendChild(b); tr.appendChild(td)
+    }
+    rows.appendChild(tr)
+  }
+  // A short game: start, a few moves, a capture, check, castling, promotion, the win.
+  const GAME = [['start', 0], ['move', 900], ['move', 700], ['select', 700], ['move', 250], ['capture', 800], ['move', 700], ['check', 800], ['castle', 900], ['move', 800], ['promote', 800], ['check', 800], ['win', 900]]
+  for (const b of document.querySelectorAll('button.seq')) {
+    b.onclick = async () => {
+      const p = b.dataset.seq
+      b.disabled = true
+      for (const [ev, wait] of GAME) { await new Promise(r => setTimeout(r, wait)); play(p, ev) }
+      setTimeout(() => (b.disabled = false), 1200)
+    }
+  }
+  for (const p of PACKS) for (const [ev] of EVENTS) audio(p, ev)
+</script>
+</body>
+</html>
