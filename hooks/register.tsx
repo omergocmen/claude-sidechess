@@ -223,12 +223,26 @@ async function reportResult($: $, room: Room, result: 'win' | 'loss' | 'draw') {
 
 // ---------- room state ----------
 
+// Saves go out one after another, behind the drawing: the board and the
+// move's sound never wait for the disk.
+let saving: Promise<unknown> = Promise.resolve()
+
 async function setRoom($: $, room: Room | null) {
   await update($, roomAtom, () => room)
-  await $.store.set('room', room ? { room, savedAt: await $.clock.now() } : null)
+  const savedAt = await $.clock.now()
+  saving = saving.then(() => $.store.set('room', room ? { room, savedAt } : null)).catch(() => undefined)
 }
 
-const setUi = ($: $, change: Partial<Ui>) => update($, uiAtom, u => ({ ...u, ...change }))
+/** Changes the view state; a change that changes nothing writes nothing, so
+ * nothing is drawn again for it. */
+async function setUi($: $, change: Partial<Ui>) {
+  const now = await read($, uiAtom)
+  if ((Object.keys(change) as (keyof Ui)[]).every(k => sameValue(now[k], change[k]))) return now
+  return update($, uiAtom, u => ({ ...u, ...change }))
+}
+
+const sameValue = (a: unknown, b: unknown): boolean =>
+  a === b || (a == null && b == null) || (a != null && b != null && typeof a === 'object' && typeof b === 'object' && JSON.stringify(a) === JSON.stringify(b))
 
 // ---------- network ----------
 
@@ -567,7 +581,7 @@ async function sendMove($: $, uci: string) {
   const next = applyMsg(room, msg)
   if (next === room) return
   await setRoom($, next)
-  await setUi($, { selected: -1, promo: null })
+  await setUi($, { selected: -1, promo: null, hold: null })
   await afterChange($)
   if (room.mode === 'online') {
     if (!(await publish($, topicOf(room.code), msg))) {
@@ -603,8 +617,8 @@ async function pressSquare($: $, sq: number) {
       return
     }
   }
-  if (mine && ui.selected !== sq) await sfx($, 'select')
   await setUi($, { selected: mine && ui.selected !== sq ? sq : -1, promo: null, error: '' })
+  if (mine && ui.selected !== sq) await sfx($, 'select')
 }
 
 /** The pointer went down on a square: move there, or pick up a piece. */
@@ -627,8 +641,8 @@ async function pointerDown($: $, sq: number) {
   }
   const piece = gs.pos.board[sq] ?? null
   const mine = piece !== null && (piece === piece.toUpperCase() ? 'w' : 'b') === side
-  if (mine && ui.selected !== sq) await sfx($, 'select')
   await setUi($, { selected: mine ? sq : -1, promo: null, error: '' })
+  if (mine && ui.selected !== sq) await sfx($, 'select')
 }
 
 /** The pointer moved while a piece is held: the square beneath it. */
@@ -641,16 +655,17 @@ async function pointerOver($: $, sq: number, from: number) {
 
 /** The pointer came up: a piece dragged from `from` is dropped on `sq`. */
 async function pointerUp($: $, sq: number, from: number) {
-  await setUi($, { hold: null })
   const room = await read($, roomAtom)
-  if (!room || sq < 0 || from < 0 || sq === from) return
-  const gs = gameState(room)
-  const side = mySide(room)
-  if (gs.over || !side || gs.pos.turn !== side) return
-  if (!legalMoves(gs.pos).some(m => m.from === from && m.to === sq)) return
-  // Validated from the drop itself: the press that picked it up may not have landed yet.
-  await setUi($, { selected: from, promo: null })
-  await pressSquare($, sq)
+  const gs = room ? gameState(room) : null
+  const side = room ? mySide(room) : null
+  const ok = !!gs && !gs.over && !!side && gs.pos.turn === side && sq >= 0 && from >= 0 && sq !== from
+  const options = ok && gs ? legalMoves(gs.pos).filter(m => m.from === from && m.to === sq) : []
+  const only = options.length === 1 ? options[0] : undefined
+  // Validated from the drop itself: the press that picked it up may not have
+  // landed yet. A plain move goes at once; a pawn on the last rank asks first.
+  if (only) await sendMove($, sqName(only.from) + sqName(only.to))
+  else if (options.length > 1) await setUi($, { hold: null, selected: from, promo: { from, to: sq }, error: '' })
+  else await setUi($, { hold: null })
 }
 
 async function resign($: $) {
@@ -1041,7 +1056,8 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
     // The last move, square by square along its line, for the slide.
     let anim: { key: string; path: number[]; g: string; fg: string; cap: string; capFg: string; capture: boolean } | null = null
     const last = gs.last
-    if (last && room.moves.length > 0) {
+    // Only the terminal's cell board slides the last move.
+    if (cellBoard && last && room.moves.length > 0) {
       const fr = last.from >> 3, ff = last.from & 7, tr = last.to >> 3, tf = last.to & 7
       const dr = Math.sign(tr - fr), df = Math.sign(tf - ff)
       const straight = fr === tr || ff === tf || Math.abs(tr - fr) === Math.abs(tf - ff)

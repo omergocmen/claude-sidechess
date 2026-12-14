@@ -293,7 +293,23 @@ export type TallSquareArt = Omit<SquareArt, 'size' | 'fileLabel' | 'rankLabel'> 
   lift?: string | null
 }
 
+// Square pictures already drawn, per theme: a redraw asks for the same 64
+// again, most of them unchanged, and gets the very same strings back.
+const drawnSquares = new WeakMap<Theme, Map<string, string>>()
+
 export function tallSquareSvg(a: TallSquareArt): string {
+  const sig = `${+a.light}${+a.last}${+a.selected}${+a.target}${+a.check}${+a.drop}${+a.burst}${+!!a.ghost}|${a.piece ?? ''}|${a.lift ?? ''}|${a.style}|${a.letter}|${a.seed}`
+  let seen = drawnSquares.get(a.theme)
+  if (!seen) drawnSquares.set(a.theme, (seen = new Map()))
+  const have = seen.get(sig)
+  if (have !== undefined) return have
+  const made = drawTallSquare(a)
+  if (seen.size > 4096) seen.clear()
+  seen.set(sig, made)
+  return made
+}
+
+function drawTallSquare(a: TallSquareArt): string {
   const t = a.theme
   const H = 160
   const cy = H / 2

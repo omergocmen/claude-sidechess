@@ -3,6 +3,9 @@
 import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
+// The test runner prints what a test logs; the mod's own lib has no console.
+declare const console: { log: (line: string) => void }
+
 const PANE = {
   plugin: 'sidechess', component: 'Pane', requestId: 'claude-chess',
   props: { title: '♟ Claude Chess', isFocused: true, bodyColumns: 110, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} },
@@ -42,10 +45,9 @@ test('bench: drag steps on the desktop board', { timeoutMs: 60_000 }, async ($, 
   const k = 13, m = 5
   const cell = (row: number, col: number) => ({ x: col * k + 3, y: row * m + 2, fine: { x: col * k + 3.5, y: row * m + 2.5 } })
   let draws = 0
-  const g = globalThis as any; g.__draws = 0; g.__drawMs = 0; g.__msgs = 0
   const t0 = performance.now()
   await ui.pointer({ type: 'down', ...cell(5, 5), button: 'left', in: 'board' })
-  const path = [[5, 4], [5, 3], [4, 3], [4, 4], [3, 4], [3, 5], [4, 5], [4, 6], [3, 6], [4, 7]]
+  const path: [number, number][] = [[5, 4], [5, 3], [4, 3], [4, 4], [3, 4], [3, 5], [4, 5], [4, 6], [3, 6], [4, 7]]
   const steps = 30
   for (let i = 0; i < steps; i++) {
     const [r, c] = path[i % path.length]!
@@ -53,10 +55,9 @@ test('bench: drag steps on the desktop board', { timeoutMs: 60_000 }, async ($, 
     draws++
   }
   const t1 = performance.now()
-  console.log(`DRAWS ${g.__draws} drawMs=${(g.__drawMs / g.__draws).toFixed(2)} msgs=${g.__msgs}`)
-  // A move over the same square again changes nothing.
+  // Moves within one square (e4) change nothing after the first.
   const s0 = performance.now()
-  for (let i = 0; i < 10; i++) await ui.pointer({ type: 'move', ...cell(4, 7), button: 'left', in: 'board' })
+  for (let i = 0; i < 10; i++) await ui.pointer({ type: 'move', ...cell(4, 4), button: 'left', in: 'board' })
   const s1 = performance.now()
   // The same steps posted straight to the hooks, without the overlay module.
   const p0 = performance.now()
@@ -71,8 +72,18 @@ test('bench: drag steps on the desktop board', { timeoutMs: 60_000 }, async ($, 
   const q1 = performance.now()
   console.log(`POST over_ms=${((p1 - p0) / steps).toFixed(2)} redraw_ms=${((q1 - q0) / 10).toFixed(2)}`)
   const tree = JSON.stringify(await ui.drawn())
-  await ui.pointer({ type: 'up', ...cell(4, 7), button: 'left', in: 'board' })
-  console.log(`BENCH drag_step_ms=${((t1 - t0) / steps).toFixed(2)} same_square_step_ms=${((s1 - s0) / 10).toFixed(2)} tree_bytes=${tree.length} plies=${MOVES.length}`)
+  // The drop on its own pawn (e4): let go, nothing moves.
+  await ui.pointer({ type: 'up', ...cell(4, 4), button: 'left', in: 'board' })
+  // A real move: press, two steps, drop on e5 (row 3, col 4). Timed from the
+  // release until the move stands and its sound was asked for.
+  await ui.pointer({ type: 'down', ...cell(5, 5), button: 'left', in: 'board' })
+  await ui.pointer({ type: 'move', ...cell(4, 5), button: 'left', in: 'board' })
+  await ui.pointer({ type: 'move', ...cell(3, 4), button: 'left', in: 'board' })
+  const d0 = performance.now()
+  await ui.pointer({ type: 'up', ...cell(3, 4), button: 'left', in: 'board' })
+  const d1 = performance.now()
+  expect(await ui.find({ type: 'Text', text: /21\. Nxe5/ })).toBeDefined()
+  console.log(`BENCH drag_step_ms=${((t1 - t0) / steps).toFixed(2)} same_square_step_ms=${((s1 - s0) / 10).toFixed(2)} drop_ms=${(d1 - d0).toFixed(1)} tree_bytes=${tree.length} plies=${MOVES.length}`)
   expect(draws).toBe(steps)
   await ui.unmount()
 })
