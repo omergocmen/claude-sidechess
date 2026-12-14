@@ -1,6 +1,9 @@
+import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
+import type { Mounted as MountedOf } from 'claude-code/testing'
 import { tallSquareSvg } from '../hooks/svgboard.ts'
-import { THEMES } from '../hooks/style.ts'
+import { SOUND_PACKS, THEMES, cleanSettings } from '../hooks/style.ts'
+import { SOUNDS, soundAsset, soundOfSan } from '../hooks/sounds.ts'
 
 const PANE = {
   plugin: 'sidechess',
@@ -26,7 +29,7 @@ const LEADERS = JSON.stringify({
 
 type Sent = { method: string; url: string; body: string }
 
-type Mounted = Awaited<ReturnType<Parameters<Parameters<typeof test>[1]>[0]['ui']['mount']>>
+type Mounted = MountedOf<'desktop', 'Pane'>
 
 // The desktop board is a picture with an invisible layer over it: a move is
 // a press on the piece, a drag, and a release on the square, as with a mouse.
@@ -48,9 +51,9 @@ async function drag(ui: Mounted, from: string, to: string, asWhite: boolean) {
   await ui.pointer({ type: 'up', ...b, button: 'left', in: 'board' })
 }
 
-function world(on: Parameters<Parameters<typeof test>[1]>[1]) {
+function world(on: On, stored?: Record<string, unknown>) {
   const clock = mock.clock(on, { now: 1_800_000_000_000 })
-  mock.store(on)
+  mock.store(on, stored)
   const sent: Sent[] = []
   on('command.register', () => ({ value: { command: 'chess' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
@@ -139,9 +142,11 @@ test('quick match: nobody online, a rated opponent takes the seat and the game p
   await clock.settle()
   expect(await ui2.find({ type: 'Text', text: /Kaybettin/ })).toBeDefined()
   // Sounds: the start, the moves, the loss.
-  expect(played).toContain('sounds/start.wav')
-  expect(played).toContain('sounds/move.wav')
-  expect(played).toContain('sounds/lose.wav')
+  expect(played).toContain('sounds/packs/A/start.wav')
+  expect(played).toContain('sounds/packs/A/move.wav')
+  expect(played).toContain('sounds/packs/A/lose.wav')
+  // Pack A is the default, and nothing else played.
+  expect(played.every(a => a.startsWith('sounds/packs/A/'))).toBe(true)
   // A game against the stand-in is never reported to the leaderboard.
   expect(sent.some(s => s.url.includes('/v1/result'))).toBe(false)
   expect(await ui2.find({ key: 'rematch' })).toBeDefined()
@@ -285,4 +290,116 @@ test('every square picture stays under the Svg limit', () => {
     })
     expect(source.length).toBeLessThan(131072)
   }
+})
+
+test('a move sounds by what it is: check, castling, promotion, capture', () => {
+  expect(soundOfSan('e4')).toBe('move')
+  expect(soundOfSan('Nf3')).toBe('move')
+  expect(soundOfSan('exd5')).toBe('capture')
+  expect(soundOfSan('Qh5+')).toBe('check')
+  expect(soundOfSan('Qxf7#')).toBe('check')
+  expect(soundOfSan('O-O')).toBe('castle')
+  expect(soundOfSan('O-O-O')).toBe('castle')
+  expect(soundOfSan('O-O+')).toBe('check')
+  expect(soundOfSan('e8=Q')).toBe('promote')
+  expect(soundOfSan('bxa8=N')).toBe('promote')
+  expect(soundOfSan('exd8=Q+')).toBe('check')
+  expect(soundAsset('B', 'castle')).toBe('sounds/packs/B/castle.wav')
+  // Every pack names every sound.
+  expect(Object.keys(SOUND_PACKS).sort()).toEqual(['A', 'B', 'C', 'eski'])
+  expect(SOUNDS.length).toBe(11)
+})
+
+test('the sound pack setting: A by default, only known packs kept', () => {
+  expect(cleanSettings(null).pack).toBe('A')
+  expect(cleanSettings({ pack: 'C' }).pack).toBe('C')
+  expect(cleanSettings({ pack: 'eski' }).pack).toBe('eski')
+  expect(cleanSettings({ pack: 'Z' }).pack).toBe('A')
+  expect(cleanSettings({ pack: 'toString' }).pack).toBe('A')
+  expect(cleanSettings({ theme: 'constructor' }).theme).toBe('ahsap')
+  // Settings stored by the version before keep everything else.
+  expect(cleanSettings({ theme: 'neon', pieces: 'harf', sound: false, anim: true })).toEqual({ theme: 'neon', pieces: 'harf', sound: false, pack: 'A', anim: true })
+})
+
+test('the pack is chosen in the settings on every surface and heard at once', async ($, on) => {
+  const { played } = world(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  for (const surface of ['terminal', 'desktop', 'vscode'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'settings' })
+    expect(await ui.select({ key: 'pack', value: 'C' })).toBeDefined()
+    expect(played[played.length - 1]).toBe('sounds/packs/C/move.wav')
+    expect(await ui.select({ key: 'pack', value: 'B' })).toBeDefined()
+    expect(played[played.length - 1]).toBe('sounds/packs/B/move.wav')
+    await ui.press({ key: 'back' })
+    await ui.unmount()
+  }
+  // The mobile app has no Select: the button cycles B, C, Eski, A.
+  const ui = await $.ui.mount({ ...PANE, surface: 'mobile' })
+  await ui.press({ key: 'settings' })
+  expect(await ui.find({ type: 'Button', text: /Ses: B · Kulüp/ })).toBeDefined()
+  await ui.press({ key: 'pack' })
+  expect(await ui.find({ type: 'Button', text: /Ses: C · Derin/ })).toBeDefined()
+  await ui.press({ key: 'pack' })
+  expect(played[played.length - 1]).toBe('sounds/packs/eski/move.wav')
+  await ui.press({ key: 'pack' })
+  expect(await ui.find({ type: 'Button', text: /Ses: A · Turnuva/ })).toBeDefined()
+  // With the sound off nothing plays, not even the sample.
+  await ui.press({ key: 'sound' })
+  const before = played.length
+  await ui.press({ key: 'pack' })
+  expect(played.length).toBe(before)
+  await ui.unmount()
+})
+
+// A bot game saved by an earlier session, me white, my move.
+const ME = 'me0000000001'
+const savedBotGame = (moves: string[]) => ({
+  savedAt: 1_800_000_000_000 - 60_000,
+  room: {
+    mode: 'bot', code: '', me: ME, cursor: 'all',
+    host: { id: ME, nick: 'ben', r: 1200 }, guest: { id: 'bot', nick: 'kemal_34', r: 1210 },
+    game: 0, flip: 0, moves, resigned: null, votes: [], rated: false, seekUntil: 0, isPublic: true,
+    bot: { nick: 'kemal_34', rating: 1210, style: 'solid' }, left: false, note: '',
+  },
+})
+// Display index of a square for white: a8 is 0, h1 is 63.
+const at = (sq: string) => (8 - Number(sq.charAt(1))) * 8 + 'abcdefgh'.indexOf(sq.charAt(0))
+
+test('castling and promotion play their own sounds, from the chosen pack', async ($, on) => {
+  const { clock, played } = world(on, {
+    settings: { theme: 'ahsap', pieces: 'dolu', sound: true, pack: 'B', anim: true },
+    room: savedBotGame(['e2e4', 'e7e5', 'g1f3', 'b8c6', 'f1c4', 'g8f6']),
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'resume' })
+  await clock.settle()
+  // The king goes two squares right: short castling.
+  await ui.post({ t: 'down', i: at('e1') }, { in: 'board' })
+  await ui.post({ t: 'up', i: at('g1'), from: at('e1') }, { in: 'board' })
+  await clock.settle()
+  expect(await ui.find({ type: 'Text', text: /4\. O-O/ })).toBeDefined()
+  expect(played).toContain('sounds/packs/B/castle.wav')
+  expect(played).not.toContain('sounds/packs/B/move.wav')
+  await ui.unmount()
+})
+
+test('a pawn reaching the last rank asks for its piece and sounds the promotion', async ($, on) => {
+  const { clock, played } = world(on, {
+    room: savedBotGame(['e2e4', 'd7d5', 'e4d5', 'c7c6', 'd5c6', 'g8f6', 'c6b7', 'e7e6']),
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'resume' })
+  await clock.settle()
+  await ui.post({ t: 'down', i: at('b7') }, { in: 'board' })
+  await ui.post({ t: 'up', i: at('a8'), from: at('b7') }, { in: 'board' })
+  await clock.settle()
+  expect(await ui.find({ key: 'promo-q' })).toBeDefined()
+  await ui.press({ key: 'promo-q' })
+  await clock.settle()
+  expect(await ui.find({ type: 'Text', text: /5\. bxa8=Q/ })).toBeDefined()
+  expect(played).toContain('sounds/packs/A/promote.wav')
+  await ui.unmount()
 })

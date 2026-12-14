@@ -58,6 +58,8 @@ export type Settings = {
   theme: 'ahsap' | 'yesil' | 'okyanus' | 'neon' | 'gece' | 'mermer'
   pieces: 'dolu' | 'cizgi' | 'harf'
   sound: boolean
+  /** Which sound pack plays: real wooden recordings A, B, C, or the old synthesized set. */
+  pack: 'A' | 'B' | 'C' | 'eski'
   anim: boolean
 }
 

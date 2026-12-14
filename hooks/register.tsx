@@ -3,7 +3,8 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { Leader, Profile, Settings, Ui } from '../types'
 import { type Side, legalMoves, replay, sqName } from './chess.ts'
-import { PIECE_SETS, THEMES, cleanSettings, inkOf } from './style.ts'
+import { PIECE_SETS, SOUND_PACKS, THEMES, cleanSettings, inkOf } from './style.ts'
+import { type Sound, soundAsset, soundOfSan } from './sounds.ts'
 import { bannerSvg, squareSvg, tallSquareSvg } from './svgboard.ts'
 import { chooseMove, makeBotProfile, shouldResign, thinkTime } from './bot.ts'
 import {
@@ -30,7 +31,7 @@ const KEEP_ROOM_MS = 11 * 60 * 60 * 1000
 const roomAtom = atom({ plugin: 'sidechess', key: 'room' } as const, null, { shape: 'room-1' })
 const UI0: Ui = { selected: -1, promo: null, busy: '', error: '', resumable: null, view: 'lobby', leaders: [], leadersState: 'idle', leaderMe: null }
 const uiAtom = atom({ plugin: 'sidechess', key: 'ui' } as const, UI0, { shape: 'ui-2' })
-const settingsAtom = atom({ plugin: 'sidechess', key: 'settings' } as const, cleanSettings(null), { shape: 'settings-1' })
+const settingsAtom = atom({ plugin: 'sidechess', key: 'settings' } as const, cleanSettings(null), { shape: 'settings-2' })
 const profileAtom = atom({ plugin: 'sidechess', key: 'profile' } as const, null, { shape: 'profile-1' })
 
 // Module variables are only bookkeeping for timers; a reload starts them
@@ -81,7 +82,11 @@ async function saveSettings($: $, change: Partial<Settings>) {
   await $.store.set('settings', next)
 }
 
-type Sound = 'move' | 'capture' | 'check' | 'select' | 'start' | 'found' | 'win' | 'lose' | 'draw'
+/** A pack chosen in the settings: kept, and heard at once. */
+async function choosePack($: $, pack: Settings['pack']) {
+  await saveSettings($, { pack })
+  await sfx($, 'move', pack)
+}
 
 // On Windows the engine plays no clip in the app, so a small PowerShell
 // player started once plays them: it reads the queue file and plays the newest.
@@ -117,16 +122,19 @@ async function startPlayer($: $) {
   }
 }
 
-async function sfx($: $, name: Sound) {
-  if (!(cleanSettings(await read($, settingsAtom))).sound) return
+async function sfx($: $, name: Sound, only?: Settings['pack']) {
+  const settings = cleanSettings(await read($, settingsAtom))
+  if (!settings.sound) return
+  const pack = only ?? settings.pack
   if (!player) await startPlayer($)
   if (player && player !== 'none') {
+    // The Windows player has every pack loaded; the line names pack and sound.
     soundSeq++
-    await $.fs.write(player.queue, `${soundSeq} ${name}`).catch(() => undefined)
+    await $.fs.write(player.queue, `${soundSeq} ${pack}/${name}`).catch(() => undefined)
     return
   }
   // Where nothing can play a clip, there is simply no sound.
-  void $.audio.play({ asset: `sounds/${name}.wav` }).catch(() => undefined)
+  void $.audio.play({ asset: soundAsset(pack, name) }).catch(() => undefined)
 }
 
 // What the last sound was for, so each move, start and result sounds once.
@@ -157,8 +165,7 @@ async function soundFor($: $, room: Room | null) {
     return sfx($, gs.winner === null ? 'draw' : gs.winner === side ? 'win' : 'lose')
   }
   if (now.plies > was.plies) {
-    const san = gs.sans[gs.sans.length - 1] ?? ''
-    return sfx($, /[+#]/.test(san) ? 'check' : san.includes('x') ? 'capture' : 'move')
+    return sfx($, soundOfSan(gs.sans[gs.sans.length - 1] ?? ''))
   }
 }
 
@@ -838,6 +845,13 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
               options={(Object.keys(PIECE_SETS) as Settings['pieces'][]).map(k => ({ value: k, label: PIECE_SETS[k].name }))}
               onSelect={v => saveSettings($, { pieces: v as Settings['pieces'] })}
             />
+            <Select
+              key="pack"
+              label="Ses paketi"
+              value={settings.pack}
+              options={(Object.keys(SOUND_PACKS) as Settings['pack'][]).map(k => ({ value: k, label: SOUND_PACKS[k].name }))}
+              onSelect={v => choosePack($, v as Settings['pack'])}
+            />
             </Box>
           ) : (
             <Box flexDirection="row" gap={1}>
@@ -846,6 +860,9 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
               </Button>
               <Button key="pieces" onPress={() => saveSettings($, { pieces: nextOf(Object.keys(PIECE_SETS) as Settings['pieces'][], settings.pieces) })}>
                 {`Taşlar: ${pieceSet.name} ›`}
+              </Button>
+              <Button key="pack" onPress={() => choosePack($, nextOf(Object.keys(SOUND_PACKS) as Settings['pack'][], settings.pack))}>
+                {`Ses: ${SOUND_PACKS[settings.pack].name} ›`}
               </Button>
             </Box>
           )}
@@ -1233,11 +1250,11 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
         <Box flexDirection="row" gap={1}>
           {gs.over ? (
             <>
-              {!room.left ? (
+              {room.left ? <Text> </Text> : (
                 <Button key="rematch" variant="primary" onPress={() => rematch($)}>
                   {room.votes.includes(room.me) ? 'Rövanş bekleniyor…' : room.votes.length ? 'Rövanşı kabul et' : 'Rövanş'}
                 </Button>
-              ) : null}
+              )}
               <Button key="quick-again" onPress={() => leave($).then(() => quickMatch($))}>Yeni rakip</Button>
               <Button key="lobby" onPress={() => leave($)}>Lobi</Button>
             </>

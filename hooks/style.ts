@@ -61,15 +61,27 @@ export const PIECE_SETS: Record<Settings['pieces'], { name: string; glyph: (p: s
   },
 }
 
-export const SETTINGS0: Settings = { theme: 'ahsap', pieces: 'dolu', sound: true, anim: true }
+/** The sound packs: sounds/packs/<key>/<event>.wav. See sounds/packs/LICENSES.md. */
+export const SOUND_PACKS: Record<Settings['pack'], { name: string }> = {
+  A: { name: 'A · Turnuva' },
+  B: { name: 'B · Kulüp' },
+  C: { name: 'C · Derin' },
+  eski: { name: 'Eski' },
+}
+
+export const SETTINGS0: Settings = { theme: 'ahsap', pieces: 'dolu', sound: true, pack: 'A', anim: true }
+
+// Own keys only: 'toString' is "in" every object.
+const known = <T extends object>(table: T, key: unknown): key is keyof T => typeof key === 'string' && Object.hasOwn(table, key)
 
 /** Reads stored settings, keeping only values this version knows. */
 export function cleanSettings(raw: unknown): Settings {
   const o = (raw && typeof raw === 'object' ? raw : {}) as Partial<Settings>
   return {
-    theme: o.theme && o.theme in THEMES ? o.theme : SETTINGS0.theme,
-    pieces: o.pieces && o.pieces in PIECE_SETS ? o.pieces : SETTINGS0.pieces,
+    theme: known(THEMES, o.theme) ? o.theme : SETTINGS0.theme,
+    pieces: known(PIECE_SETS, o.pieces) ? o.pieces : SETTINGS0.pieces,
     sound: typeof o.sound === 'boolean' ? o.sound : SETTINGS0.sound,
+    pack: known(SOUND_PACKS, o.pack) ? o.pack : SETTINGS0.pack,
     anim: typeof o.anim === 'boolean' ? o.anim : SETTINGS0.anim,
   }
 }
