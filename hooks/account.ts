@@ -29,6 +29,12 @@ export function nickProblem(raw: string): string | null {
   return null
 }
 
+/** A nick from before the rule (1 to 20 characters, spaces allowed) made to fit it. */
+export function fitNick(raw: string): string {
+  const nick = raw.replace(/\s+/g, '_').replace(/[^\p{L}\p{N}_.\-]/gu, '').slice(0, 16)
+  return nickProblem(nick) ? `oyuncu_${nick}`.slice(0, 16).padEnd(3, '_') : nick
+}
+
 // UTF-8 by way of encodeURIComponent, which every JavaScript has.
 function utf8(text: string): number[] {
   const out: number[] = []
@@ -109,9 +115,9 @@ export function readAccountCode(raw: string): Account | null {
   if (!Array.isArray(v) || v.length !== 8) return null
   const [uid, secret, nick, rating, games, wins, losses, draws] = v as unknown[]
   const id = (x: unknown) => typeof x === 'string' && /^[a-z0-9]{8,40}$/.test(x)
-  if (!id(uid) || !id(secret) || typeof nick !== 'string' || nickProblem(nick)) return null
+  if (!id(uid) || !id(secret) || typeof nick !== 'string') return null
   const r = typeof rating === 'number' && rating >= 100 && rating <= 3000 ? Math.round(rating) : null
   const [g, w, l, d] = [count(games), count(wins), count(losses), count(draws)]
   if (r === null || g === null || w === null || l === null || d === null) return null
-  return { uid: uid as string, secret: secret as string, nick, rating: r, games: g, wins: w, losses: l, draws: d }
+  return { uid: uid as string, secret: secret as string, nick: fitNick(nick), rating: r, games: g, wins: w, losses: l, draws: d }
 }

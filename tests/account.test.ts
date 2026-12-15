@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { makeAccountCode, nickProblem, readAccountCode } from '../hooks/account.ts'
+import { fitNick, makeAccountCode, nickProblem, readAccountCode } from '../hooks/account.ts'
 
 test('nicks follow the leaderboard rule: 3 to 16 letters, digits, _ . -', () => {
   expect(nickProblem('Ömer_ş.G')).toBe(null)
@@ -25,4 +25,13 @@ test('an account code carries the whole account, and nothing else reads as one',
   expect(readAccountCode(code.replace('SC1-', 'SC2-'))).toBe(null)
   expect(readAccountCode('merhaba')).toBe(null)
   expect(readAccountCode('')).toBe(null)
+})
+
+test('a nick from before the rule still travels, made to fit it', () => {
+  for (const old of ['ab', 'iki kelime adım', 'x'.repeat(20), 'a', '']) {
+    expect(nickProblem(fitNick(old))).toBe(null)
+  }
+  expect(fitNick('iki kelime')).toBe('iki_kelime')
+  const code = makeAccountCode({ uid: 'abcd1234efgh5678ijkl9012', secret: 'q1w2e3r4t5y6u7i8o9p0a1s2', nick: 'Ö', rating: 1200, games: 0, wins: 0, losses: 0, draws: 0 })
+  expect(readAccountCode(code)?.nick).toBe('oyuncu_Ö')
 })

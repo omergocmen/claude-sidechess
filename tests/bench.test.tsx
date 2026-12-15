@@ -87,3 +87,40 @@ test('bench: drag steps on the desktop board', { timeoutMs: 60_000 }, async ($, 
   expect(draws).toBe(steps)
   await ui.unmount()
 })
+
+test('the layer frames a pressed piece and a drop in the real host', { timeoutMs: 30_000 }, async ($, on) => {
+  const { clock } = world(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'resume' })
+  await clock.settle()
+  const k = 13, m = 5
+  const cell = (row: number, col: number) => ({ x: col * k + 3, y: row * m + 2, fine: { x: col * k + 3.5, y: row * m + 2.5 } })
+  const frames = async () => {
+    const t = JSON.stringify(await ui.drawn({ in: 'board' }))
+    return t.split('"borderColor":"#F6F669"').length - 1
+  }
+  // The knight on f3 (display row 5, col 5) is pressed: framed on the layer.
+  await ui.pointer({ type: 'down', ...cell(5, 5), button: 'left', in: 'board' })
+  const pressed = JSON.stringify(await ui.drawn({ in: 'board' }))
+  // The pane may have drawn the selection already; either the layer or the
+  // board shows it, and the layer never fills a square.
+  expect(pressed).not.toContain('backgroundColor')
+  await ui.pointer({ type: 'move', ...cell(4, 5), button: 'left', in: 'board' })
+  // Dropped on h5 (row 3, col 7), where a knight cannot go: the board refuses
+  // it, and the layer lets its frames go within a second or so.
+  await ui.pointer({ type: 'up', ...cell(3, 7), button: 'left', in: 'board' })
+  await clock.settle()
+  expect(await frames()).toBe(2)
+  await ui.advance(1200)
+  expect(await frames()).toBe(0)
+  // Nf3-h4 (row 4, col 7): framed until the board has the move, then let go.
+  await ui.pointer({ type: 'down', ...cell(5, 5), button: 'left', in: 'board' })
+  await ui.pointer({ type: 'move', ...cell(4, 6), button: 'left', in: 'board' })
+  await ui.pointer({ type: 'up', ...cell(4, 7), button: 'left', in: 'board' })
+  await clock.settle()
+  const tree = JSON.stringify(await ui.drawn())
+  expect(tree).toContain('Nh4')
+  expect(await frames()).toBe(0)
+  await ui.unmount()
+})

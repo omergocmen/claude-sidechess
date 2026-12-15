@@ -1562,7 +1562,7 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
               </Box>
             ) : null}
             <Box position="absolute" top={0} left={0}>
-              <Client key="board" module="./overlay.tsx" width={8 * k} height={8 * m} props={{ interactive: myTurn, k, m, over: gs.over, sel: ui.selected >= 0 ? dispOf(ui.selected) : -1, holding: !!dragging, own }} />
+              <Client key="board" module="./overlay.tsx" width={8 * k} height={8 * m} props={{ interactive: myTurn, k, m, over: gs.over, sel: ui.selected >= 0 ? dispOf(ui.selected) : -1, holding: !!dragging, own, ply: room.moves.length }} />
             </Box>
           </Box>
         </Box>

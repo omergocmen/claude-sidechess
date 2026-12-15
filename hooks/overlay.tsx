@@ -27,26 +27,48 @@ export type OverlayProps = {
   holding?: boolean
   /** 64 characters in display order, '1' where a piece of mine stands. */
   own?: string
+  /** Moves made so far: when it changes, the board has drawn the drop. */
+  ply?: number
 }
 
 type Local = {
   /** A piece held under the pointer: where from, the square beneath, the pointer. */
   drag: { from: number; over: number; x: number; y: number } | null
-  /** A drop the board has not drawn yet, and how the board stood then. */
-  dropped: { from: number; to: number; at: number; then: string } | null
+  /** A drop the board has not drawn yet, and the moves made by then. */
+  dropped: { from: number; to: number; at: number; ply: number; ticks?: number } | null
+  /** The press was a click on a square with no piece of mine: its release says nothing more. */
+  clicked?: boolean
 }
 
-// Squares lit by this layer: over the board's own colours, light enough to
-// leave the piece beneath readable.
-const PRESSED = 'rgba(255, 214, 0, 0.34)'
-const BENEATH = 'rgba(255, 255, 255, 0.26)'
-const LANDED = 'rgba(255, 214, 0, 0.30)'
+// Squares this layer marks are framed, not filled: the square's picture and
+// its piece lie under the layer, and a frame leaves them in view.
+const PRESSED = '#F6F669'
+const BENEATH = '#FFFFFF'
+const LANDED = '#F6F669'
+/** The most a drop's mark waits for the board, in ms. */
+const DROP_WAIT = 1000
+
+// Each layer's latest state, which its timer reads.
+const armed = new WeakSet<object>()
 
 const Overlay: ClientModule<OverlayProps, Local> = (p, surface) => {
   const { Box } = surface.elements
   const k = Math.max(1, p.k)
   const m = Math.max(1, p.m)
   const st: Local = surface.state ?? { drag: null, dropped: null }
+  const ply = p.ply ?? 0
+  // A drop the board never answers (a move it refused) is let go after a while.
+  if (!armed.has(surface)) {
+    armed.add(surface)
+    // Counted in the timer's own ticks: the surface's clock, whichever it is.
+    surface.every(200, () => {
+      const now = surface.state
+      const d = now?.dropped
+      if (!now || !d) return
+      const ticks = (d.ticks ?? 0) + 1
+      surface.setState({ ...now, dropped: ticks * 200 >= DROP_WAIT ? null : { ...d, ticks } })
+    })
+  }
 
   // Where the pointer is, as a fraction of the board (0..1 across and down):
   // the layer covers the board exactly and may count its own cells.
@@ -63,8 +85,6 @@ const Overlay: ClientModule<OverlayProps, Local> = (p, surface) => {
     return row * 8 + col
   }
   const round = (v: number) => Math.round(v * 1000) / 1000
-  // How the board stands: once that changes after a drop, it has answered it.
-  const boardNow = `${p.sel ?? -1}:${p.holding ? 1 : 0}:${p.interactive ? 1 : 0}`
 
   surface.onPointer(ev => {
     if (p.over) {
@@ -83,10 +103,10 @@ const Overlay: ClientModule<OverlayProps, Local> = (p, surface) => {
         // Not a piece of mine: the second click of a click-click move, whose
         // squares are marked at once.
         const from = p.sel ?? -1
-        surface.setState({ drag: null, dropped: from >= 0 ? { from, to: i, at: Date.now(), then: boardNow } : null })
+        surface.setState({ drag: null, dropped: from >= 0 ? { from, to: i, at: Date.now(), ply } : null, clicked: true })
         return
       }
-      surface.setState({ drag: { from: i, over: i, x, y }, dropped: null })
+      surface.setState({ drag: { from: i, over: i, x, y }, dropped: null, clicked: false })
       return
     }
     // The held piece follows the pointer: say where it is whenever it has
@@ -106,22 +126,25 @@ const Overlay: ClientModule<OverlayProps, Local> = (p, surface) => {
       const to = squareAt(ev)
       surface.post({ t: 'up', i: to, from: drag.from })
       const moved = to >= 0 && to !== drag.from
-      surface.setState({ drag: null, dropped: moved ? { from: drag.from, to, at: Date.now(), then: boardNow } : null })
+      surface.setState({ drag: null, dropped: moved ? { from: drag.from, to, at: Date.now(), ply } : null })
       return
     }
     // A release whose press went elsewhere (the click that focused the pane):
     // a click on that square.
     if (ev.type === 'up' && !drag) {
+      if (now.clicked) {
+        surface.setState({ ...now, clicked: false })
+        return
+      }
       const i = squareAt(ev)
       if (i >= 0) surface.post({ t: 'down', i })
     }
   })
 
-  // The board has caught up with a drop once it stands otherwise than it
-  // did then (the move made, or the drop refused); a second is the most
-  // this layer waits.
+  // The board has caught up with a drop once the move is on it; a move it
+  // refused is let go by the timer above.
   let dropped = st.dropped
-  if (dropped && (dropped.then !== boardNow || Date.now() - dropped.at > 1000)) dropped = null
+  if (dropped && dropped.ply !== ply) dropped = null
 
   const marks: { i: number; color: string }[] = []
   if (st.drag) {
@@ -135,7 +158,7 @@ const Overlay: ClientModule<OverlayProps, Local> = (p, surface) => {
   return (
     <Box width="100%" height="100%" position="relative">
       {marks.map(({ i, color }) => (
-        <Box key={`mk${i}`} position="absolute" left={(i % 8) * k} top={Math.floor(i / 8) * m} width={k} height={m} backgroundColor={color} />
+        <Box key={`mk${i}`} position="absolute" left={(i % 8) * k} top={Math.floor(i / 8) * m} width={k} height={m} borderStyle={color === BENEATH ? 'round' : 'bold'} borderColor={color} />
       ))}
     </Box>
   )

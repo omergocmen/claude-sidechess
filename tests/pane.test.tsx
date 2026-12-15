@@ -9,7 +9,7 @@ import { moveLines } from '../hooks/movelist.ts'
 import { applyMsg, clockState, formatClock, gameState, newRoom, openSeeks, parseMsg, timeWinner } from '../hooks/room.ts'
 import Clock from '../hooks/clock.tsx'
 import Overlay from '../hooks/overlay.tsx'
-import { makeAccountCode } from '../hooks/account.ts'
+import { makeAccountCode, readAccountCode } from '../hooks/account.ts'
 
 const PANE = {
   plugin: 'sidechess',
@@ -615,6 +615,8 @@ test('the nick is changed from the lobby, and an account moves to another comput
   await ui.press({ key: 'account-copy' })
   await clock.settle()
   expect(copied[0]).toMatch(/^SC1-/)
+  // This install's own code reads back whole, with its real ids.
+  expect(readAccountCode(copied[0]!)).toMatchObject({ nick: 'Ömer.G', rating: 1200 })
 
   // Another computer's account is pasted: nothing changes before the yes.
   const other = makeAccountCode({ uid: 'zzzz1111yyyy2222xxxx3333', secret: 'k9j8h7g6f5d4s3a2p1o0i9u8', nick: 'evdeki_omer', rating: 1450, games: 80, wins: 50, losses: 25, draws: 5 })
@@ -650,34 +652,44 @@ test('the board layer answers the hand at once: pressed, beneath, landed', () =>
     get state() { return state },
     setState: (v: unknown) => { state = v },
     onPointer: (fn: (ev: Record<string, unknown>) => void) => { listener = fn; return () => undefined },
+    every: () => () => undefined,
     post: (d: unknown) => { posts.push(d) },
   }
   // A white piece on display square 52 (e2 for white), the rest empty.
   const own = '0'.repeat(52) + '1' + '0'.repeat(11)
   const draw = (props: Record<string, unknown>) =>
-    JSON.stringify((Overlay as unknown as (p: unknown, s: unknown) => unknown)({ interactive: true, k: 10, m: 5, sel: -1, holding: false, own, ...props }, surface))
+    JSON.stringify((Overlay as unknown as (p: unknown, s: unknown) => unknown)({ interactive: true, k: 10, m: 5, sel: -1, holding: false, own, ply: 0, ...props }, surface))
+  const yellow = (tree: string) => tree.split('"borderColor":"#F6F669"').length - 1
   const at = (i: number) => ({ x: (i % 8) * 10 + 5, y: Math.floor(i / 8) * 5 + 2 })
   draw({})
-  // Pressed: the square is marked in this very drawing, before the board answers.
+  // Pressed: the square is framed in this very drawing, before the board answers.
   listener!({ type: 'down', button: 'left', ...at(52) })
   let tree = draw({})
-  expect(tree).toContain('rgba(255, 214, 0, 0.34)')
+  expect(yellow(tree)).toBe(1)
+  // Framed, never filled: the piece beneath stays in view.
+  expect(tree).not.toContain('backgroundColor')
   expect(posts.at(-1)).toMatchObject({ t: 'down', i: 52 })
-  // The board has drawn the selection: the layer's own mark goes.
-  expect(draw({ sel: 52, holding: true })).not.toContain('rgba(255, 214, 0, 0.34)')
-  // Held over another square: that square is lit.
+  // The board has drawn the selection: the layer's own frame goes.
+  expect(yellow(draw({ sel: 52, holding: true }))).toBe(0)
+  // Held over another square: that square is framed.
   listener!({ type: 'move', ...at(36) })
   tree = draw({ sel: 52, holding: true })
-  expect(tree).toContain('rgba(255, 255, 255, 0.26)')
-  // Dropped: both squares marked at once, until the board has the move.
+  expect(tree).toContain('"borderColor":"#FFFFFF"')
+  // Dropped: both squares framed at once, while the board still shows the
+  // piece held or not yet picked up.
   listener!({ type: 'up', ...at(36) })
-  tree = draw({ sel: 52, holding: true })
-  expect(tree.split('rgba(255, 214, 0, 0.30)').length - 1).toBe(2)
+  expect(yellow(draw({ sel: 52, holding: true }))).toBe(2)
+  expect(yellow(draw({ sel: -1, holding: false }))).toBe(2)
   expect(posts.at(-1)).toMatchObject({ t: 'up', i: 36, from: 52 })
-  expect(draw({ sel: -1, holding: false, interactive: false })).not.toContain('rgba(255, 214, 0')
+  // The move is on the board: the frames go.
+  expect(yellow(draw({ sel: -1, interactive: false, ply: 1 }))).toBe(0)
   // A press on a square with no piece of mine, after one was selected: the
-  // second click of a click-click move, marked at once too.
-  draw({ sel: 52 })
+  // second click of a click-click move, framed at once too; its release
+  // sends nothing more.
+  draw({ sel: 52, ply: 2 })
+  const sent = posts.length
   listener!({ type: 'down', button: 'left', ...at(44) })
-  expect(draw({ sel: 52 }).split('rgba(255, 214, 0, 0.30)').length - 1).toBe(2)
+  expect(yellow(draw({ sel: 52, ply: 2 }))).toBe(2)
+  listener!({ type: 'up', ...at(44) })
+  expect(posts.length).toBe(sent + 1)
 })
