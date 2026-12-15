@@ -44,7 +44,7 @@ Hamleler ücretsiz ve herkese açık [ntfy.sh](https://ntfy.sh) üzerinden taş�
 
 ## Sesler ve lisanslar
 
-Varsayılan paket, 112 ücretsiz varyant arasından kulakla seçildi. Ayarlar → Ses paketi'nden B (Kulüp), C (Derin) ya da Eski paketlerine geçebilirsin; dinlemek için `sounds/packs/preview.html`. Her sesin kaynağı, yapanı ve kesilen aralığı `sounds/packs/LICENSES.md` dosyasında. chess.com ya da lichess sesleri kullanılmadı.
+Varsayılan paket A (Turnuva): ahşap tahtada ahşap taşların gerçek kayıtları. Ayarlar → Ses paketi'nden B (Kulüp), C (Derin), D (Seçki: 112 ücretsiz varyant arasından seçilmiş) ya da Eski paketlerine geçebilirsin; dinlemek için `sounds/packs/preview.html`. Her sesin kaynağı, yapanı ve kesilen aralığı `sounds/packs/LICENSES.md` dosyasında. chess.com ya da lichess sesleri kullanılmadı.
 
 Windows'ta sesler modun kendi küçük PowerShell oynatıcısıyla (`sounds/player.ps1`) çalınır; macOS ve Linux'ta Claude Code'un ses çalıcısı kullanılır.
 

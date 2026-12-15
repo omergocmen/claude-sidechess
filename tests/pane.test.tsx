@@ -332,7 +332,7 @@ test('a move sounds by what it is: check, castling, promotion, capture', () => {
   expect(soundOfSan('exd8=Q+')).toBe('check')
   expect(soundAsset('B', 'castle')).toBe('sounds/packs/B/castle.wav')
   // Every pack names every sound.
-  expect(Object.keys(SOUND_PACKS).sort()).toEqual(['A', 'B', 'C', 'eski'])
+  expect(Object.keys(SOUND_PACKS).sort()).toEqual(['A', 'B', 'C', 'D', 'eski'])
   expect(SOUNDS.length).toBe(12)
 })
 
@@ -360,16 +360,18 @@ test('the pack is chosen in the settings on every surface and heard at once', as
     await ui.press({ key: 'back' })
     await ui.unmount()
   }
-  // The mobile app has no Select: the button cycles B, C, Eski, A.
+  // The mobile app has no Select: the button cycles B, C, D, Eski, A.
   const ui = await $.ui.mount({ ...PANE, surface: 'mobile' })
   await ui.press({ key: 'settings' })
   expect(await ui.find({ type: 'Button', text: /Ses: B · Kulüp/ })).toBeDefined()
   await ui.press({ key: 'pack' })
   expect(await ui.find({ type: 'Button', text: /Ses: C · Derin/ })).toBeDefined()
   await ui.press({ key: 'pack' })
+  expect(played[played.length - 1]).toBe('sounds/packs/D/move.wav')
+  await ui.press({ key: 'pack' })
   expect(played[played.length - 1]).toBe('sounds/packs/eski/move.wav')
   await ui.press({ key: 'pack' })
-  expect(await ui.find({ type: 'Button', text: /Ses: A · Varsayılan/ })).toBeDefined()
+  expect(await ui.find({ type: 'Button', text: /Ses: A · Turnuva/ })).toBeDefined()
   // With the sound off nothing plays, not even the sample.
   await ui.press({ key: 'sound' })
   const before = played.length

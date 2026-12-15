@@ -6,7 +6,7 @@
 
 `eski/` klasörü, modun önceki sürümündeki sentez seslerdir (bu repoda üretilmişlerdi). `eski/castle.wav` ve `eski/promote.wav`, `eski/move.wav`'ın kopyasıdır: eski pakette bu iki olayın ayrı sesi yoktu.
 
-## A paketi (varsayılan): seçilen sesler
+## D paketi (Seçki) ve A/illegal.wav
 
 2026-12-15'te 112 CC0 varyant arasından kulakla seçildi. Hepsi gerçek kayıt (ahşap satranç taşı, domino, tahta blok, zil, glokenşpil); sentez yok. Her kaynağın Freesound sayfası açılıp lisans satırının "Creative Commons 0" olduğu ve `creativecommons.org/publicdomain/zero/1.0/` adresine bağlandığı doğrulandı. Aralıklar Freesound'un `-hq.mp3` önizlemesine göredir. İşleme: 60 Hz yüksek geçiren süzgeç, sessizlik kesme, 10–480 ms yumuşak bitiş, tepe en çok −1,1 dBFS, olaylar arası eşit algılanan seviye (seçme bilerek kısık), 16-bit PCM mono 44,1 kHz WAV.
 
@@ -25,7 +25,7 @@
 | `draw.wav` | Berabere | [Chess Pieces Move (Far)](https://freesound.org/people/JJTaynos/sounds/733932/) (JJTaynos, #733932), 14.368–14.461 sn; [Chess Pieces Move (Far)](https://freesound.org/people/JJTaynos/sounds/733932/) (JJTaynos, #733932), 14.368–14.461 sn, 200 ms'de | Creative Commons 0 |
 | `illegal.wav` | Geçersiz hamle | [Chess_foley.mp3](https://freesound.org/people/Amatsuuu/sounds/629181/) (Amatsuuu, #629181), 3.128–3.360 sn | Creative Commons 0 |
 
-Aşağıdaki tablodaki ilk A paketi kesimleri artık kullanılmıyor; tablo `B`, `C` paketlerinin kaynaklarını gösterir. `tools/sesler/` betikleri o ilk paketleri üretir.
+Yukarıdaki dosyalar `sounds/packs/D/` altındadır; `illegal.wav` aynı dosya olarak `sounds/packs/A/` içinde de var (geçersiz hamle sesi her pakette oradan çalar). Aşağıdaki tablo `A`, `B`, `C` paketlerinin kaynaklarını gösterir; `tools/sesler/` betikleri bu üç paketi üretir.
 
 ## Kullanılan kaynaklar
 
