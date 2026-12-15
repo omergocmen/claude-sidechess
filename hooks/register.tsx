@@ -163,8 +163,6 @@ async function sfx($: $, name: Sound, only?: Settings['pack']) {
 // What the last sound was for, so each move, start and result sounds once.
 // When a move or a result was first drawn, so its animation plays once
 // rather than on every redraw.
-let seenMove = { key: '', at: 0 }
-let seenEnd = { key: '', at: 0 }
 
 let heard: { code: string; game: number; plies: number; over: boolean; seated: boolean } | null = null
 
@@ -832,7 +830,8 @@ export const register: Register = on => {
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const t0 = Date.now()
     const tree = await drawPane($, e)
-    await perf($, 'render', { ms: Date.now() - t0 })
+    const r = await read($, roomAtom)
+    await perf($, 'render', { ms: Date.now() - t0, s: e.surface, props: (e as { props?: unknown }).props, mode: r?.mode, plies: r?.moves.length, seek: r?.seekUntil })
     return tree
   })
 }
@@ -1173,12 +1172,11 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
     const [k, m] = sizes.find(([kk]) => 8 * kk + 2 <= bodyColumns) ?? [5, 2]
     let svgBoard = null
     if (Svg && Client) {
-      const now = await $.clock.now()
-      const moveKey = `${room.code}:${room.game}:${room.moves.length}`
-      if (seenMove.key !== moveKey) seenMove = { key: moveKey, at: now }
-      const endKey = gs.over ? `${room.code}:${room.game}:end` : ''
-      if (seenEnd.key !== endKey) seenEnd = { key: endKey, at: now }
-      const fresh = settings.anim && now - seenMove.at < 1200
+      // The last move's landing plays once: its square's picture keeps the
+      // same markup until the next move, so a redraw does not replay it. The
+      // clock is not read here: a drawing that reads it is drawn again as it
+      // ticks, the whole board every second.
+      const fresh = settings.anim
       const last = gs.last
       const captured = !!last && room.moves.length > 0 && lastSan.includes('x')
       // A piece being dragged: it follows the pointer; a ghost stays on its
