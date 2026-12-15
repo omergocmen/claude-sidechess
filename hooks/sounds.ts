@@ -2,7 +2,7 @@
 
 import type { Settings } from '../types'
 
-export const SOUNDS = ['move', 'capture', 'check', 'castle', 'promote', 'select', 'start', 'found', 'win', 'lose', 'draw'] as const
+export const SOUNDS = ['move', 'capture', 'check', 'castle', 'promote', 'select', 'start', 'found', 'win', 'lose', 'draw', 'illegal'] as const
 export type Sound = (typeof SOUNDS)[number]
 
 /** The sound of a move, read from its SAN: check first (as on chess.com),

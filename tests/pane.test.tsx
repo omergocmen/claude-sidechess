@@ -48,7 +48,6 @@ async function drag(ui: Mounted, from: string, to: string, asWhite: boolean) {
   const b = cellOf(to, asWhite)
   await ui.pointer({ type: 'down', ...a, button: 'left', in: 'board' })
   await ui.pointer({ type: 'move', ...b, button: 'left', in: 'board' })
-  // While held, the picture draws the piece lifted over the square beneath.
   // While held, the piece follows the pointer and the square beneath is framed.
   expect(JSON.stringify(await ui.drawn())).toContain('pgfloat')
   expect(JSON.stringify(await ui.drawn())).toContain('rgba(255,255,255,.9)')
@@ -334,7 +333,7 @@ test('a move sounds by what it is: check, castling, promotion, capture', () => {
   expect(soundAsset('B', 'castle')).toBe('sounds/packs/B/castle.wav')
   // Every pack names every sound.
   expect(Object.keys(SOUND_PACKS).sort()).toEqual(['A', 'B', 'C', 'eski'])
-  expect(SOUNDS.length).toBe(11)
+  expect(SOUNDS.length).toBe(12)
 })
 
 test('the sound pack setting: A by default, only known packs kept', () => {
@@ -370,7 +369,7 @@ test('the pack is chosen in the settings on every surface and heard at once', as
   await ui.press({ key: 'pack' })
   expect(played[played.length - 1]).toBe('sounds/packs/eski/move.wav')
   await ui.press({ key: 'pack' })
-  expect(await ui.find({ type: 'Button', text: /Ses: A · Turnuva/ })).toBeDefined()
+  expect(await ui.find({ type: 'Button', text: /Ses: A · Varsayılan/ })).toBeDefined()
   // With the sound off nothing plays, not even the sample.
   await ui.press({ key: 'sound' })
   const before = played.length
@@ -428,5 +427,24 @@ test('a pawn reaching the last rank asks for its piece and sounds the promotion'
   await clock.settle()
   expect(await ui.find({ type: 'Text', text: /5\. bxa8=Q/ })).toBeDefined()
   expect(played).toContain('sounds/packs/A/promote.wav')
+  await ui.unmount()
+})
+
+test('a piece dropped where it cannot go stays put and says no', async ($, on) => {
+  const { clock, played } = world(on, {
+    settings: { theme: 'ahsap', pieces: 'dolu', sound: true, pack: 'C', anim: true },
+    room: savedBotGame(['e2e4', 'e7e5']),
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'resume' })
+  await clock.settle()
+  // The knight on g1 cannot reach g4.
+  await ui.post({ t: 'down', i: at('g1') }, { in: 'board' })
+  await ui.post({ t: 'up', i: at('g4'), from: at('g1') }, { in: 'board' })
+  await clock.settle()
+  expect(await ui.find({ type: 'Text', text: /2\. / })).toBeUndefined()
+  // Every pack plays the default pack's "no".
+  expect(played).toContain('sounds/packs/A/illegal.wav')
   await ui.unmount()
 })

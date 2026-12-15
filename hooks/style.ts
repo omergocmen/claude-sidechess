@@ -63,7 +63,7 @@ export const PIECE_SETS: Record<Settings['pieces'], { name: string; glyph: (p: s
 
 /** The sound packs: sounds/packs/<key>/<event>.wav. See sounds/packs/LICENSES.md. */
 export const SOUND_PACKS: Record<Settings['pack'], { name: string }> = {
-  A: { name: 'A · Turnuva' },
+  A: { name: 'A · Varsayılan' },
   B: { name: 'B · Kulüp' },
   C: { name: 'C · Derin' },
   eski: { name: 'Eski' },

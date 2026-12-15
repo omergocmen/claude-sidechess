@@ -55,7 +55,6 @@ async function loadProfile($: $): Promise<Profile> {
     ...(stored && typeof stored.nick === 'string' ? stored : {}),
     id: makeId(),
   }
-  perf(null, 'write', { l: 58 })
   await update($, profileAtom, () => p)
   await storeProfile($, p)
   return p
@@ -71,7 +70,6 @@ async function saveProfile($: $, change: (p: Profile) => Profile) {
   const stored = (await $.store.get('profile')) as Partial<Profile> | undefined
   const base = { ...(await loadProfile($)), ...(stored && typeof stored.rating === 'number' ? stored : {}) }
   const p = change({ ...base, id: (await loadProfile($)).id })
-  perf(null, 'write', { l: 73 })
   await update($, profileAtom, () => p)
   await storeProfile($, p)
 }
@@ -81,7 +79,6 @@ async function saveProfile($: $, change: (p: Profile) => Profile) {
 const nextOf = <T,>(all: T[], now: T): T => all[(all.indexOf(now) + 1) % all.length] ?? now
 
 async function saveSettings($: $, change: Partial<Settings>) {
-  perf(null, 'write', { l: 82 })
   const next = await update($, settingsAtom, s => cleanSettings({ ...s, ...change }))
   await $.store.set('settings', next)
 }
@@ -126,36 +123,11 @@ async function startPlayer($: $) {
   }
 }
 
-// TEMPORARY: timings from the real pane, to find what makes it slow. Kept in
-// the plugin's own data folder, written at most once a second.
-const perfLines: string[] = []
-let perfPath: string | null | undefined
-function perf(_: unknown, what: string, data: Record<string, unknown>) {
-  perfLines.push(`${new Date().toISOString().slice(11, 23)} ${what} ${JSON.stringify(data)}`)
-  if (perfLines.length > 400) perfLines.splice(0, perfLines.length - 400)
-  perfDirty = true
-}
-let perfDirty = false
-/** Writes the timings, from a timer: a drawing that touches a file may be
- * drawn again for it. */
-async function flushPerf($: $) {
-  if (!perfDirty) return
-  perfDirty = false
-  try {
-    if (perfPath === undefined) {
-      const env = await $.process.hookEnv()
-      perfPath = env.CLAUDE_PLUGIN_DATA ? `${env.CLAUDE_PLUGIN_DATA}/perf.log` : null
-    }
-    if (perfPath) await $.fs.write(perfPath, perfLines.join('\n'))
-  } catch {
-    perfPath = null
-  }
-}
-
 async function sfx($: $, name: Sound, only?: Settings['pack']) {
   const settings = cleanSettings(await read($, settingsAtom))
   if (!settings.sound) return
-  const pack = only ?? settings.pack
+  // Only the default pack has a sound for a wrong drop.
+  const pack = name === 'illegal' ? 'A' : (only ?? settings.pack)
   if (!player) await startPlayer($)
   if (player && player !== 'none') {
     // The Windows player has every pack loaded; the line names pack and sound.
@@ -256,7 +228,6 @@ async function reportResult($: $, room: Room, result: 'win' | 'loss' | 'draw') {
 let saving: Promise<unknown> = Promise.resolve()
 
 async function setRoom($: $, room: Room | null) {
-  perf(null, 'write', { l: 256 })
   await update($, roomAtom, () => room)
   const savedAt = await $.clock.now()
   saving = saving.then(() => $.store.set('room', room ? { room, savedAt } : null)).catch(() => undefined)
@@ -267,7 +238,6 @@ async function setRoom($: $, room: Room | null) {
 async function setUi($: $, change: Partial<Ui>) {
   const now = await read($, uiAtom)
   if ((Object.keys(change) as (keyof Ui)[]).every(k => sameValue(now[k], change[k]))) return now
-  perf(null, 'write', { l: 266 })
   return update($, uiAtom, u => ({ ...u, ...change }))
 }
 
@@ -339,7 +309,6 @@ async function tick($: $): Promise<number> {
   }
   // Applied to the value as it stands now, so a move made during the poll stays.
   let start: Msg | null = null
-  perf(null, 'write', { l: 337 })
   const next = await update($, roomAtom, r => {
     if (!r || r.code !== room.code || r.mode !== 'online') return r
     let x = r
@@ -416,7 +385,6 @@ async function tick($: $): Promise<number> {
       const parsed: unknown = JSON.parse(body)
       if (!(await publish($, topicOf(next.code), parsed as object, 1))) left.push(body)
     }
-    perf(null, 'write', { l: 413 })
     await update($, roomAtom, r => (r && r.code === next.code ? { ...r, outbox: left } : r))
     await setUi($, { error: left.length ? 'Hamle gönderilemedi, tekrar deneniyor…' : '' })
   }
@@ -443,7 +411,6 @@ async function afterChange($: $) {
   const opp = opponent(room)
   let claimed = false
   if (gs.over && !room.rated && opp && side) {
-    perf(null, 'write', { l: 439 })
     await update($, roomAtom, r => {
       claimed = false
       if (!r || r.rated || r.game !== room.game || r.code !== room.code) return r
@@ -618,7 +585,6 @@ async function sendMove($: $, uci: string) {
   await afterChange($)
   if (room.mode === 'online') {
     if (!(await publish($, topicOf(room.code), msg))) {
-      perf(null, 'write', { l: 613 })
       await update($, roomAtom, r => (r && r.code === room.code ? { ...r, outbox: [...(r.outbox ?? []), JSON.stringify(msg)] } : r))
       await setUi($, { error: 'Hamle gönderilemedi, tekrar deneniyor…' })
     }
@@ -635,6 +601,7 @@ async function pressSquare($: $, sq: number) {
   if (gs.over || !side) return
   if (gs.pos.turn !== side) {
     await setUi($, { error: 'Sıra rakipte.' })
+    await sfx($, 'illegal')
     return
   }
   const piece = gs.pos.board[sq] ?? null
@@ -666,6 +633,7 @@ async function pointerDown($: $, sq: number, x?: number, y?: number) {
   if (gs.over || !side) return
   if (gs.pos.turn !== side) {
     await setUi($, { error: 'Sıra rakipte.' })
+    await sfx($, 'illegal')
     return
   }
   const legal = legalMoves(gs.pos)
@@ -702,7 +670,12 @@ async function pointerUp($: $, sq: number, from: number) {
   // landed yet. A plain move goes at once; a pawn on the last rank asks first.
   if (only) await sendMove($, sqName(only.from) + sqName(only.to))
   else if (options.length > 1) await setUi($, { hold: null, selected: from, promo: { from, to: sq }, error: '' })
-  else await setUi($, { hold: null })
+  else {
+    await setUi($, { hold: null })
+    // Dropped on a square it cannot go to: the piece goes back, with a "no".
+    const piece = ok && gs ? (gs.pos.board[from] ?? null) : null
+    if (piece && (piece === piece.toUpperCase() ? 'w' : 'b') === side) await sfx($, 'illegal')
+  }
 }
 
 async function resign($: $) {
@@ -770,13 +743,10 @@ const REASON: Record<string, string> = {
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({ name: 'chess', description: 'Claude Chess: yan panelde online satranç aç' })
-    $.clock.every(2000, () => void flushPerf($))
     await startPlayer($)
     await loadProfile($)
-    perf(null, 'write', { l: 767 })
     await update($, settingsAtom, () => cleanSettings(null))
     const stored = await $.store.get('settings')
-    perf(null, 'write', { l: 769 })
     if (stored) await update($, settingsAtom, () => cleanSettings(stored))
     // A game the person left open in an earlier session is offered, not forced.
     const saved = (await $.store.get('room')) as { room: Room; savedAt: number } | null | undefined
@@ -792,10 +762,6 @@ export const register: Register = on => {
 
   // A square clicked on the cell board: its index in display order.
   on('ui.message', async ($, e, next) => {
-    const t0 = Date.now()
-    const sent = (e.data as { ts?: unknown } | null)?.ts
-    const kind = (e.data as { t?: unknown } | null)?.t
-    const handle = async () => {
     const data = e.data as { t?: unknown; i?: unknown } | null
     const drag = e.data as { t?: unknown; i?: unknown; from?: unknown; x?: unknown; y?: unknown } | null
     if (e.requestId === PANE && e.element === 'board' && drag && (drag.t === 'down' || drag.t === 'over' || drag.t === 'up') && typeof drag.i === 'number') {
@@ -829,12 +795,6 @@ export const register: Register = on => {
       }
     }
     return next(e)
-    }
-    try {
-      return await handle()
-    } finally {
-      await perf($, 'msg', { t: kind, wait: typeof sent === 'number' ? t0 - sent : null, ms: Date.now() - t0 })
-    }
   })
 
   on('command.run', { command: 'chess' }, async $ => {
@@ -844,11 +804,7 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const t0 = Date.now()
-    const tree = await drawPane($, e)
-    const r = await read($, roomAtom)
-    await perf($, 'render', { ms: Date.now() - t0, s: e.surface, props: (e as { props?: unknown }).props, mode: r?.mode, plies: r?.moves.length, seek: r?.seekUntil })
-    return tree
+    return drawPane($, e)
   })
 }
 

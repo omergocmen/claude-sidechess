@@ -45,7 +45,7 @@ const Overlay: ClientModule<OverlayProps, Drag | null> = (p, surface) => {
       const i = squareAt(ev)
       if (i < 0) return
       const { x, y } = at(ev)
-      surface.post({ t: 'down', i, x: round(x), y: round(y), ts: Date.now() })
+      surface.post({ t: 'down', i, x: round(x), y: round(y) })
       surface.setState({ from: i, over: i, x, y })
       return
     }
@@ -57,13 +57,13 @@ const Overlay: ClientModule<OverlayProps, Drag | null> = (p, surface) => {
       // The board places the piece to a quarter of a cell.
       const cell = (v: number, n: number) => Math.round(v * 8 * n * 4)
       if (i !== drag.over || cell(x, k) !== cell(drag.x, k) || cell(y, m) !== cell(drag.y, m)) {
-        surface.post({ t: 'over', i, from: drag.from, x: round(x), y: round(y), ts: Date.now() })
+        surface.post({ t: 'over', i, from: drag.from, x: round(x), y: round(y) })
         surface.setState({ from: drag.from, over: i, x, y })
       }
       return
     }
     if (ev.type === 'up' && drag) {
-      surface.post({ t: 'up', i: squareAt(ev), from: drag.from, ts: Date.now() })
+      surface.post({ t: 'up', i: squareAt(ev), from: drag.from })
       surface.setState(null)
       return
     }

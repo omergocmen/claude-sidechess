@@ -6,6 +6,27 @@
 
 `eski/` klasörü, modun önceki sürümündeki sentez seslerdir (bu repoda üretilmişlerdi). `eski/castle.wav` ve `eski/promote.wav`, `eski/move.wav`'ın kopyasıdır: eski pakette bu iki olayın ayrı sesi yoktu.
 
+## A paketi (varsayılan): seçilen sesler
+
+2026-12-15'te 112 CC0 varyant arasından kulakla seçildi. Hepsi gerçek kayıt (ahşap satranç taşı, domino, tahta blok, zil, glokenşpil); sentez yok. Her kaynağın Freesound sayfası açılıp lisans satırının "Creative Commons 0" olduğu ve `creativecommons.org/publicdomain/zero/1.0/` adresine bağlandığı doğrulandı. Aralıklar Freesound'un `-hq.mp3` önizlemesine göredir. İşleme: 60 Hz yüksek geçiren süzgeç, sessizlik kesme, 10–480 ms yumuşak bitiş, tepe en çok −1,1 dBFS, olaylar arası eşit algılanan seviye (seçme bilerek kısık), 16-bit PCM mono 44,1 kHz WAV.
+
+| Dosya | Olay | Kaynak ve kesilen aralık | Lisans |
+|---|---|---|---|
+| `move.wav` | Hamle | [Chess Pieces Move (Far)](https://freesound.org/people/JJTaynos/sounds/733932/) (JJTaynos, #733932), 14.368–14.461 sn | Creative Commons 0 |
+| `capture.wav` | Taş alma | [Domino pieces 1](https://freesound.org/people/Macif/sounds/329099/) (Macif, #329099), 21.326–21.398 sn; [Chess Pieces Move (Close)](https://freesound.org/people/JJTaynos/sounds/733927/) (JJTaynos, #733927), 38.437–38.537 sn, 22 ms'de | Creative Commons 0 |
+| `check.wav` | Şah | [Board game taps and clatter.WAV](https://freesound.org/people/taure/sounds/569788/) (taure, #569788), 28.089–28.174 sn; [Wood block hit](https://freesound.org/people/thomasjaunism/sounds/218460/) (thomasjaunism, #218460), 0.000–0.178 sn, 4 ms'de | Creative Commons 0 |
+| `castle.wav` | Rok | [Chess Pieces Move (Close)](https://freesound.org/people/JJTaynos/sounds/733927/) (JJTaynos, #733927), 38.437–38.537 sn; [Chess Pieces Move (Close)](https://freesound.org/people/JJTaynos/sounds/733927/) (JJTaynos, #733927), 30.129–30.222 sn, 135 ms'de | Creative Commons 0 |
+| `promote.wav` | Terfi | [Chess Pieces Move (Close)](https://freesound.org/people/JJTaynos/sounds/733927/) (JJTaynos, #733927), 38.437–38.537 sn; [bell ding 1.wav](https://freesound.org/people/5ro4/sounds/611113/) (5ro4, #611113), 0.050–0.572 sn, 40 ms'de | Creative Commons 0 |
+| `select.wav` | Seçme | [Quick Clack](https://freesound.org/people/effectator/sounds/443328/) (effectator, #443328), 0.000–0.097 sn | Creative Commons 0 |
+| `start.wav` | Oyun başı | [Board Start.mp3](https://freesound.org/people/el_boss/sounds/546121/) (el_boss, #546121), 0.028–0.590 sn | Creative Commons 0 |
+| `found.wav` | Rakip bulundu | [Wood block hit](https://freesound.org/people/thomasjaunism/sounds/218460/) (thomasjaunism, #218460), 0.000–0.172 sn; [Wood block hit](https://freesound.org/people/thomasjaunism/sounds/218460/) (thomasjaunism, #218460), 0.000–0.178 sn, 150 ms'de | Creative Commons 0 |
+| `win.wav` | Kazanma | [Short Success Sound Glockenspiel Treasure Video Game.mp3](https://freesound.org/people/FunWithSound/sounds/456965/) (FunWithSound, #456965), 0.074–1.226 sn | Creative Commons 0 |
+| `lose.wav` | Kaybetme | [Chess_foley.mp3](https://freesound.org/people/Amatsuuu/sounds/629181/) (Amatsuuu, #629181), 10.948–11.110 sn; [Chess_foley.mp3](https://freesound.org/people/Amatsuuu/sounds/629181/) (Amatsuuu, #629181), 13.516–13.671 sn, 230 ms'de | Creative Commons 0 |
+| `draw.wav` | Berabere | [Chess Pieces Move (Far)](https://freesound.org/people/JJTaynos/sounds/733932/) (JJTaynos, #733932), 14.368–14.461 sn; [Chess Pieces Move (Far)](https://freesound.org/people/JJTaynos/sounds/733932/) (JJTaynos, #733932), 14.368–14.461 sn, 200 ms'de | Creative Commons 0 |
+| `illegal.wav` | Geçersiz hamle | [Chess_foley.mp3](https://freesound.org/people/Amatsuuu/sounds/629181/) (Amatsuuu, #629181), 3.128–3.360 sn | Creative Commons 0 |
+
+Aşağıdaki tablodaki ilk A paketi kesimleri artık kullanılmıyor; tablo `B`, `C` paketlerinin kaynaklarını gösterir. `tools/sesler/` betikleri o ilk paketleri üretir.
+
 ## Kullanılan kaynaklar
 
 | # | Başlık | Yapan | Sayfa | Lisans | Kayıt | Nereden ne kesildi |
