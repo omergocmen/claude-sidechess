@@ -1,3 +1,5 @@
+import { L } from './i18n.ts'
+
 // sidechess: the account, carried to another computer as one line of text.
 //
 // Everything that makes the player who they are lives in this computer's
@@ -23,9 +25,9 @@ const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789
 /** The nick rule, the leaderboard server's own: 3 to 16 letters, digits, _ . - */
 export function nickProblem(raw: string): string | null {
   const nick = raw.trim()
-  if (nick.length < 3) return 'Takma ad en az 3 karakter olmalı.'
-  if (nick.length > 16) return 'Takma ad en fazla 16 karakter olabilir.'
-  if (!/^[\p{L}\p{N}_.\-]+$/u.test(nick)) return 'Takma adda yalnız harf, rakam ve _ . - olabilir (boşluk olmaz).'
+  if (nick.length < 3) return L('Takma ad en az 3 karakter olmalı.', 'A nick needs at least 3 characters.')
+  if (nick.length > 16) return L('Takma ad en fazla 16 karakter olabilir.', 'A nick can have at most 16 characters.')
+  if (!/^[\p{L}\p{N}_.\-]+$/u.test(nick)) return L('Takma adda yalnız harf, rakam ve _ . - olabilir (boşluk olmaz).', 'A nick may hold only letters, digits and _ . - (no spaces).')
   return null
 }
 

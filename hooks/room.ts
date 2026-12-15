@@ -255,7 +255,7 @@ export function applyMsg(room: Room, msg: Msg): Room {
     }
     case 'leave': {
       if (msg.p === room.me || !sideOfPlayer(room, msg.p)) return room
-      if (gameState(room).over) return { ...room, note: 'Rakip odadan ayrıldı.' }
+      if (gameState(room).over) return { ...room, note: 'left' }
       return { ...room, left: true }
     }
   }

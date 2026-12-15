@@ -2,13 +2,13 @@
   "name": "claude-sidechess",
   "owner": { "name": "omergocmen" },
   "metadata": {
-    "description": "Claude Sidechess: Claude Code çalışırken yan panelde online satranç oynatan eklenti (Claude Chess)."
+    "description": "Claude Sidechess (Claude Chess): play online chess in a side pane while Claude Code works. / Claude Code çalışırken yan panelde online satranç."
   },
   "plugins": [
     {
       "name": "sidechess",
       "source": "./",
-      "description": "Claude Code yan panelinde online çok oyunculu satranç: hızlı eşleşme, oda kodu, Elo, sürükle-bırak, gerçek ahşap taş sesleri.",
+      "description": "Online multiplayer chess in a Claude Code side pane: quick match, room codes, chess clocks, Elo, drag and drop, real wooden chess sounds. English and Turkish. / Claude Code yan panelinde online çok oyunculu satranç.",
       "keywords": ["chess", "satranç", "claude-code", "multiplayer", "game", "mod"]
     }
   ]

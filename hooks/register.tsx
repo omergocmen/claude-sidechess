@@ -9,6 +9,7 @@ import { type Sound, soundAsset, soundOfSan } from './sounds.ts'
 import { floatingPieceSvg, resultCardSvg, squareColor, squareSvg, tallSquareSvg } from './svgboard.ts'
 import { chooseMove, makeBotProfile, searchBudget, shouldResign, thinkTime } from './bot.ts'
 import { makeAccountCode, nickProblem, readAccountCode } from './account.ts'
+import { L, getLang, nameOf, record, setLang } from './i18n.ts'
 import {
   type Msg, type Room,
   LOBBY_TOPIC, TIME_CONTROLS, applyMsg, clockState, elo, fixRoom, formatClock, gameState, isCode, makeCode, makeId,
@@ -97,7 +98,7 @@ async function setNick($: $, raw: string) {
   const nick = raw.trim()
   await saveProfile($, p => ({ ...p, nick }))
   await setUi($, { error: '' })
-  $.ui.toast(`♟ Takma adın artık ${nick}.`)
+  $.ui.toast(L(`♟ Takma adın artık ${nick}.`, `♟ Your nick is now ${nick}.`))
 }
 
 async function accountCode($: $): Promise<string> {
@@ -110,11 +111,11 @@ async function accountCode($: $): Promise<string> {
 async function askAccount($: $, raw: string) {
   const a = readAccountCode(raw)
   if (!a) {
-    await setUi($, { pendingCode: '', error: 'Bu bir hesap kodu değil ya da eksik kopyalanmış. Kodu "SC1-" ile başlayan tek satır olarak yapıştır.' })
+    await setUi($, { pendingCode: '', error: L('Bu bir hesap kodu değil ya da eksik kopyalanmış. Kodu "SC1-" ile başlayan tek satır olarak yapıştır.', 'This is not an account code, or part of it is missing. Paste it as one line starting with "SC1-".') })
     return
   }
   if (a.uid === (await auth($)).uid) {
-    await setUi($, { pendingCode: '', error: 'Bu zaten şu anki hesabın.' })
+    await setUi($, { pendingCode: '', error: L('Bu zaten şu anki hesabın.', 'This is already your account.') })
     return
   }
   await setUi($, { pendingCode: raw.replace(/\s+/g, ''), error: '' })
@@ -130,7 +131,7 @@ async function useAccount($: $, code: string) {
   await $.store.set('auth', { uid: a.uid, secret: a.secret })
   await saveProfile($, p => ({ ...p, nick: a.nick, rating: a.rating, games: a.games, wins: a.wins, losses: a.losses, draws: a.draws }))
   await setUi($, { pendingCode: '', error: '', hasBackup: true, leaderMe: null, leaders: [], leadersState: 'idle' })
-  $.ui.toast(`♟ ${a.nick} hesabına geçildi.`)
+  $.ui.toast(L(`♟ ${a.nick} hesabına geçildi.`, `♟ Switched to ${a.nick}'s account.`))
 }
 
 async function restoreAccount($: $) {
@@ -141,7 +142,7 @@ async function restoreAccount($: $) {
   await saveProfile($, p => ({ ...p, ...prof, id: p.id }))
   await $.store.set('accountBackup', null)
   await setUi($, { hasBackup: false, error: '', leaderMe: null, leaders: [], leadersState: 'idle' })
-  $.ui.toast(`♟ Önceki hesaba (${prof.nick}) dönüldü.`)
+  $.ui.toast(L(`♟ Önceki hesaba (${prof.nick}) dönüldü.`, `♟ Back to your previous account (${prof.nick}).`))
 }
 
 // ---------- settings and sound ----------
@@ -150,6 +151,7 @@ const nextOf = <T,>(all: T[], now: T): T => all[(all.indexOf(now) + 1) % all.len
 
 async function saveSettings($: $, change: Partial<Settings>) {
   const next = await update($, settingsAtom, s => cleanSettings({ ...s, ...change }))
+  setLang(cleanSettings(next).lang)
   await $.store.set('settings', next)
 }
 
@@ -437,12 +439,12 @@ async function tick($: $, given?: NtfyLine[]): Promise<number> {
   if (seenIds.size > 600) for (const id of [...seenIds].slice(0, 300)) seenIds.delete(id)
   const now = await $.clock.now()
   if (status === 429) {
-    await setUi($, { error: 'Sunucu yoğun, biraz yavaşlıyorum…' })
+    await setUi($, { error: BUSY() })
     return 30_000
   }
   if (status === 200) {
     const ui = await read($, uiAtom)
-    if (ui.error.startsWith('Sunucu yoğun')) await setUi($, { error: '' })
+    if (ui.error === BUSY()) await setUi($, { error: '' })
   }
   // Applied to the value as it stands now, so a move made during the poll stays.
   let start: Msg | null = null
@@ -482,7 +484,7 @@ async function tick($: $, given?: NtfyLine[]): Promise<number> {
     if (next.guest.id === me || next.host?.id === me) {
       const opp = opponent(next)
       await setUi($, { busy: '', error: '' })
-      $.ui.toast(`♟ Rakip bulundu: ${opp?.nick} (${opp?.r})`)
+      $.ui.toast(L(`♟ Rakip bulundu: ${opp?.nick} (${opp?.r})`, `♟ Opponent found: ${opp?.nick} (${opp?.r})`))
       await sfx($, 'found')
     } else {
       // Someone else got the seat: look again.
@@ -503,7 +505,7 @@ async function tick($: $, given?: NtfyLine[]): Promise<number> {
     }
     if (next.host?.id !== me) {
       await setRoom($, null)
-      await setUi($, { busy: '', error: 'Oda yanıt vermedi. Kodu kontrol et.' })
+      await setUi($, { busy: '', error: L('Oda yanıt vermedi. Kodu kontrol et.', 'The room did not answer. Check the code.') })
       return 0
     }
   }
@@ -512,13 +514,13 @@ async function tick($: $, given?: NtfyLine[]): Promise<number> {
   const gs = gameState(next)
   const side = mySide(next)
   if (next.game === room.game && next.moves.length > room.moves.length && side && gs.pos.turn === side && !gs.over) {
-    $.ui.toast(`♟ ${opponent(next)?.nick}: ${gs.sans[gs.sans.length - 1]} — sıra sende`)
+    $.ui.toast(L(`♟ ${opponent(next)?.nick}: ${gs.sans[gs.sans.length - 1]} — sıra sende`, `♟ ${opponent(next)?.nick}: ${gs.sans[gs.sans.length - 1]} — your move`))
   }
   if (!before.over && gs.over && (gs.reason === 'resign' || gs.reason === 'left') && gs.winner === side) {
-    $.ui.toast(`♟ ${opponent(next)?.nick} ${gs.reason === 'left' ? 'oyundan ayrıldı' : 'teslim oldu'}.`)
+    $.ui.toast(`♟ ${opponent(next)?.nick} ${gs.reason === 'left' ? L('oyundan ayrıldı', 'left the game') : L('teslim oldu', 'resigned')}.`)
   }
   if (!before.over && gs.over && gs.reason === 'time') {
-    $.ui.toast(next.flagged === side ? '♟ Süren bitti.' : `♟ ${opponent(next)?.nick} süresi bitti.`)
+    $.ui.toast(next.flagged === side ? L('♟ Süren bitti.', '♟ You ran out of time.') : L(`♟ ${opponent(next)?.nick} süresi bitti.`, `♟ ${opponent(next)?.nick} ran out of time.`))
   }
   // Messages that failed to go out earlier go now.
   const queued = (await read($, roomAtom))?.outbox ?? []
@@ -529,7 +531,7 @@ async function tick($: $, given?: NtfyLine[]): Promise<number> {
       if (!(await publish($, topicOf(next.code), parsed as object, 1))) left.push(body)
     }
     await update($, roomAtom, r => (r && r.code === next.code ? { ...r, outbox: left } : r))
-    await setUi($, { error: left.length ? 'Hamle gönderilemedi, tekrar deneniyor…' : '' })
+    await setUi($, { error: left.length ? L('Hamle gönderilemedi, tekrar deneniyor…', 'The move did not go through, trying again…') : '' })
   }
   await afterChange($)
   // ntfy.sh refills one request per 5 s per IP (60 in the bucket): stay under it.
@@ -578,9 +580,9 @@ async function afterChange($: $) {
       draws: p.draws + (score === 0.5 ? 1 : 0),
     }))
   }
-  if (!opp) $.ui.status('♟ rakip aranıyor…')
+  if (!opp) $.ui.status(L('♟ rakip aranıyor…', '♟ looking for an opponent…'))
   else if (gs.over) $.ui.status(undefined)
-  else $.ui.status(gs.pos.turn === side ? '♟ sıra sende' : `♟ ${opp.nick} düşünüyor`)
+  else $.ui.status(gs.pos.turn === side ? L('♟ sıra sende', '♟ your move') : L(`♟ ${opp.nick} düşünüyor`, `♟ ${opp.nick} is thinking`))
   if (room.mode === 'bot') scheduleBot($)
   await armFlag($)
 }
@@ -685,16 +687,19 @@ function scheduleBot($: $) {
         botPending = false
         if (!choice || !(await fresh())) return
         if (shouldResign(choice.eval, now.moves.length)) {
-          $.ui.toast(`♟ ${now.bot.nick} teslim oldu.`)
+          $.ui.toast(L(`♟ ${now.bot.nick} teslim oldu.`, `♟ ${now.bot.nick} resigned.`))
           await localMsg($, { v: 1, t: 'resign', p: 'bot', g: now.game })
           return
         }
         const mv: Extract<Msg, { t: 'move' }> = { v: 1, t: 'move', p: 'bot', g: now.game, n: now.moves.length, m: choice.uci }
         if (now.tc) mv.c = Math.max(0, Math.round(await timeLeft($, now, pos.turn)))
         await localMsg($, mv)
-      })()
+      })().catch(() => {
+        // Unloaded while thinking: the move is simply not made.
+        botPending = false
+      })
     })
-  })()
+  })().catch(() => undefined)
 }
 
 async function localMsg($: $, msg: Msg) {
@@ -723,7 +728,7 @@ async function startBotGame($: $, from: Room) {
   stopLoop()
   await setRoom($, room)
   await setUi($, { busy: '', error: '', selected: -1, promo: null })
-  $.ui.toast(`♟ Rakip bulundu: ${bot.nick} (${bot.rating})`)
+  $.ui.toast(L(`♟ Rakip bulundu: ${bot.nick} (${bot.rating})`, `♟ Opponent found: ${bot.nick} (${bot.rating})`))
   await sfx($, 'found')
   await afterChange($)
 }
@@ -733,7 +738,7 @@ async function startBotGame($: $, from: Room) {
 async function quickMatch($: $, again = false) {
   const profile = await loadProfile($)
   const tc = cleanSettings(await read($, settingsAtom)).tc
-  await setUi($, { busy: 'Rakip aranıyor…', error: '', selected: -1, promo: null })
+  await setUi($, { busy: L('Rakip aranıyor…', 'Looking for an opponent…'), error: '', selected: -1, promo: null })
   let seeks: ReturnType<typeof openSeeks> = []
   try {
     // ntfy keeps only the last 40 s for us: older seeks are long gone.
@@ -771,7 +776,7 @@ async function openPrivate($: $) {
   await setUi($, { busy: '', error: '', selected: -1, promo: null })
   if (!(await publish($, topicOf(code), open))) {
     await setRoom($, null)
-    await setUi($, { error: 'ntfy.sh\'e ulaşılamadı. İnternetini kontrol et.' })
+    await setUi($, { error: L('ntfy.sh\'e ulaşılamadı. İnternetini kontrol et.', 'Could not reach ntfy.sh. Check your internet connection.') })
     return
   }
   await afterChange($)
@@ -781,12 +786,12 @@ async function openPrivate($: $) {
 async function joinPrivate($: $, raw: string) {
   const code = normalizeCode(raw)
   if (!isCode(code)) {
-    await setUi($, { error: 'Oda kodu 6 karakter olmalı (ör. K7P2QX).' })
+    await setUi($, { error: L('Oda kodu 6 karakter olmalı (ör. K7P2QX).', 'A room code has 6 characters (e.g. K7P2QX).') })
     return
   }
   const profile = await loadProfile($)
   await setRoom($, newRoom({ mode: 'online', me: profile.id, code, seekUntil: (await $.clock.now()) + JOIN_WAIT_MS }))
-  await setUi($, { busy: `${code} odasına bağlanılıyor…`, error: '', selected: -1, promo: null })
+  await setUi($, { busy: L(`${code} odasına bağlanılıyor…`, `Joining room ${code}…`), error: '', selected: -1, promo: null })
   await publish($, topicOf(code), { v: 1, t: 'join', p: profile.id, nick: profile.nick, r: profile.rating })
   startLoop($, 1000)
 }
@@ -818,7 +823,7 @@ async function sendMove($: $, uci: string) {
   if (room.mode === 'online') {
     if (!(await out)) {
       await update($, roomAtom, r => (r && r.code === room.code ? { ...r, outbox: [...(r.outbox ?? []), JSON.stringify(msg)] } : r))
-      await setUi($, { error: 'Hamle gönderilemedi, tekrar deneniyor…' })
+      await setUi($, { error: L('Hamle gönderilemedi, tekrar deneniyor…', 'The move did not go through, trying again…') })
     }
     startLoop($, 2500)
   }
@@ -832,7 +837,7 @@ async function pressSquare($: $, sq: number) {
   const side = mySide(room)
   if (gs.over || !side) return
   if (gs.pos.turn !== side) {
-    await setUi($, { error: 'Sıra rakipte.' })
+    await setUi($, { error: L('Sıra rakipte.', 'It is your opponent\'s move.') })
     await sfx($, 'illegal')
     return
   }
@@ -864,7 +869,7 @@ async function pointerDown($: $, sq: number, x?: number, y?: number) {
   const side = mySide(room)
   if (gs.over || !side) return
   if (gs.pos.turn !== side) {
-    await setUi($, { error: 'Sıra rakipte.' })
+    await setUi($, { error: L('Sıra rakipte.', 'It is your opponent\'s move.') })
     await sfx($, 'illegal')
     return
   }
@@ -966,20 +971,27 @@ const GLYPH: Record<string, string> = {
   K: '♔', Q: '♕', R: '♖', B: '♗', N: '♘', P: '♙',
   k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟︎',
 }
-const NAME: Record<string, string> = { K: 'şah', Q: 'vezir', R: 'kale', B: 'fil', N: 'at', P: 'piyon' }
-const REASON: Record<string, string> = {
-  checkmate: 'şah mat', stalemate: 'pat', fifty: '50 hamle kuralı', material: 'yetersiz taş',
-  repetition: 'üç kez tekrar', resign: 'teslim', left: 'rakip ayrıldı', time: 'süre bitti',
-}
+const NAME = (p: string): string =>
+  ({ K: L('şah', 'king'), Q: L('vezir', 'queen'), R: L('kale', 'rook'), B: L('fil', 'bishop'), N: L('at', 'knight'), P: L('piyon', 'pawn') })[p] ?? p
+const REASON = (r: string): string =>
+  ({
+    checkmate: L('şah mat', 'checkmate'), stalemate: L('pat', 'stalemate'), fifty: L('50 hamle kuralı', 'fifty-move rule'),
+    material: L('yetersiz taş', 'insufficient material'), repetition: L('üç kez tekrar', 'threefold repetition'),
+    resign: L('teslim', 'resignation'), left: L('rakip ayrıldı', 'opponent left'), time: L('süre bitti', 'time ran out'),
+  })[r] ?? r
+const BUSY = () => L('Sunucu yoğun, biraz yavaşlıyorum…', 'The server is busy, slowing down a little…')
+const NOTE = (n: string) => (n === 'left' || n === 'Rakip odadan ayrıldı.' ? L('Rakip odadan ayrıldı.', 'Your opponent left the room.') : n)
+const describeChess = () => L('Claude Chess: yan panelde online satranç aç', 'Claude Chess: play chess online in a side pane')
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: 'chess', description: 'Claude Chess: yan panelde online satranç aç' })
-    await startPlayer($)
-    await loadProfile($)
     await update($, settingsAtom, () => cleanSettings(null))
     const stored = await $.store.get('settings')
     if (stored) await update($, settingsAtom, () => cleanSettings(stored))
+    setLang(cleanSettings(stored).lang)
+    await $.command.register({ name: 'chess', description: describeChess() })
+    await startPlayer($)
+    await loadProfile($)
     if (await $.store.get('accountBackup')) await setUi($, { hasBackup: true })
     // A game the person left open in an earlier session is offered, not forced.
     const saved = (await $.store.get('room')) as { room: Room; savedAt: number } | null | undefined
@@ -1046,8 +1058,8 @@ export const register: Register = on => {
 
   on('command.run', { command: 'chess' }, async $ => {
     const res = await $.ui.open({ id: PANE, title: '♟ Claude Chess' })
-    if (!res.isPlaced) return { text: 'Claude Chess paneli bu ekranda açılamadı (panel desteklenmiyor).' }
-    return { text: 'Claude Chess açıldı. Hızlı eşleşmeye bas ya da arkadaşınla oda kodu paylaş.' }
+    if (!res.isPlaced) return { text: L('Claude Chess paneli bu ekranda açılamadı (panel desteklenmiyor).', 'The Claude Chess pane could not open here (this screen has no panes).') }
+    return { text: L('Claude Chess açıldı. Hızlı eşleşmeye bas ya da arkadaşınla oda kodu paylaş.', 'Claude Chess is open. Press Quick match, or share a room code with a friend.') }
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
@@ -1074,6 +1086,7 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
     const ui = await read($, uiAtom)
     const profile = (await read($, profileAtom)) ?? { nick: '…', rating: 1200, games: 0, wins: 0, losses: 0, draws: 0, id: '' }
     const settings = cleanSettings(await read($, settingsAtom))
+    setLang(settings.lang)
     const theme = THEMES[settings.theme]
     const pieceSet = PIECE_SETS[settings.pieces]
     const big = bodyColumns >= 2 + 8 * 6
@@ -1081,10 +1094,13 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
     const header = (
       <Box flexDirection="row" marginBottom={1} gap={1} alignItems="center">
         <Text dimColor>
-          {profile.nick} · puan {profile.rating} · {profile.wins}G {profile.losses}M {profile.draws}B
+          {`${profile.nick} · ${L('puan', 'rating')} ${profile.rating} · ${record(profile.wins, profile.losses, profile.draws)}`}
         </Text>
         {!room && ui.view === 'lobby' ? (
-          <Button key="rename" plain onPress={() => setUi($, { view: 'settings', error: '' })}>Adını değiştir</Button>
+          <Button key="rename" plain onPress={() => setUi($, { view: 'settings', error: '' })}>{L('Adını değiştir', 'Change nick')}</Button>
+        ) : null}
+        {!room && ui.view === 'lobby' ? (
+          <Button key="lang" plain onPress={() => saveSettings($, { lang: getLang() === 'en' ? 'tr' : 'en' })}>{L('English', 'Türkçe')}</Button>
         ) : null}
       </Box>
     )
@@ -1102,40 +1118,48 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
           return pc ? { g: pieceSet.glyph(pc), bg, fg: inkOf(pc, theme, settings.pieces) } : { g: ' ', bg, fg: theme.dot }
         }),
       )
-      const onOff = (v: boolean) => (v ? 'açık' : 'kapalı')
+      const onOff = (v: boolean) => (v ? L('açık', 'on') : L('kapalı', 'off'))
       return (
         <Box flexDirection="column" gap={1}>
           {header}
-          <Text bold>Ayarlar</Text>
+          <Text bold>{L('Ayarlar', 'Settings')}</Text>
+          <Box key="language" flexDirection="row" gap={1} alignItems="center">
+            <Text>{'Dil / Language:'}</Text>
+            <Button key="lang-tr" variant={settings.lang === 'tr' ? 'primary' : 'secondary'} onPress={() => saveSettings($, { lang: 'tr' })}>Türkçe</Button>
+            <Button key="lang-en" variant={settings.lang === 'en' ? 'primary' : 'secondary'} onPress={() => saveSettings($, { lang: 'en' })}>English</Button>
+          </Box>
           <Box key="account" flexDirection="column" gap={1}>
-            <Text bold>Hesap</Text>
+            <Text bold>{L('Hesap', 'Account')}</Text>
             <Input
               key="nick"
-              label="Takma ad"
+              label={L('Takma ad', 'Nick')}
               placeholder={profile.nick}
-              submitLabel="Kaydet"
+              submitLabel={L('Kaydet', 'Save')}
               onSubmit={v => setNick($, v)}
             />
-            <Text dimColor>3–16 karakter: harf, rakam, _ . - (boşluksuz). Sıralamada ve rakiplerinde bu ad görünür.</Text>
+            <Text dimColor>{L('3–16 karakter: harf, rakam, _ . - (boşluksuz). Sıralamada ve rakiplerinde bu ad görünür.', '3–16 characters: letters, digits, _ . - (no spaces). Shown on the leaderboard and to your opponents.')}</Text>
             {errorRow}
             <Text dimColor>
-              Başka bir bilgisayara ya da Claude kurulumuna geçerken hesap kodunu kopyala, orada Ayarlar → Hesap'a yapıştır: puanın, istatistiklerin ve sıralamadaki yerin seninle gelir. Kod bir parola gibidir, kimseyle paylaşma.
+              {L(
+                "Başka bir bilgisayara ya da Claude kurulumuna geçerken hesap kodunu kopyala, orada Ayarlar → Hesap'a yapıştır: puanın, istatistiklerin ve sıralamadaki yerin seninle gelir. Kod bir parola gibidir, kimseyle paylaşma.",
+                'Moving to another computer or Claude install? Copy your account code and paste it there under Settings → Account: your rating, record and leaderboard place come with you. The code works like a password: share it with no one.',
+              )}
             </Text>
             <Box flexDirection="row" gap={1}>
               <Button
                 key="account-copy"
                 onPress={async ev => {
                   await $.ui.copy({ text: await accountCode($), surface: ev.surface })
-                  $.ui.toast('♟ Hesap kodu kopyalandı. Kimseyle paylaşma.')
+                  $.ui.toast(L('♟ Hesap kodu kopyalandı. Kimseyle paylaşma.', '♟ Account code copied. Share it with no one.'))
                 }}
               >
-                Hesap kodunu kopyala
+                {L('Hesap kodunu kopyala', 'Copy account code')}
               </Button>
               {ui.hasBackup ? (
-                <Button key="account-back" onPress={() => restoreAccount($)}>Önceki hesaba dön</Button>
+                <Button key="account-back" onPress={() => restoreAccount($)}>{L('Önceki hesaba dön', 'Back to previous account')}</Button>
               ) : null}
             </Box>
-            <Input key="account-paste" placeholder="Hesap kodunu yapıştır (SC1-…)" submitLabel="Devam" onSubmit={v => askAccount($, v)} />
+            <Input key="account-paste" placeholder={L('Hesap kodunu yapıştır (SC1-…)', 'Paste an account code (SC1-…)')} submitLabel={L('Devam', 'Continue')} onSubmit={v => askAccount($, v)} />
             {(() => {
               const pending = ui.pendingCode ? readAccountCode(ui.pendingCode) : null
               if (!pending || !ui.pendingCode) return null
@@ -1144,12 +1168,12 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
                 <Box key="account-confirm" flexDirection="column" gap={1} borderStyle="round" paddingX={1}>
                   <Text>
                     <Text bold>{pending.nick}</Text>
-                    {` hesabına geçilecek: puan ${pending.rating}, ${pending.wins}G ${pending.losses}M ${pending.draws}B.`}
+                    {L(` hesabına geçilecek: puan ${pending.rating}, `, `'s account will be used: rating ${pending.rating}, `) + record(pending.wins, pending.losses, pending.draws) + '.'}
                   </Text>
-                  <Text dimColor>{`Şu anki hesabın (${profile.nick}, ${profile.rating}) yedekte kalır; "Önceki hesaba dön" ile geri gelebilirsin.`}</Text>
+                  <Text dimColor>{L(`Şu anki hesabın (${profile.nick}, ${profile.rating}) yedekte kalır; "Önceki hesaba dön" ile geri gelebilirsin.`, `Your current account (${profile.nick}, ${profile.rating}) is kept: "Back to previous account" brings it back.`)}</Text>
                   <Box flexDirection="row" gap={1}>
-                    <Button key="account-yes" variant="primary" onPress={() => useAccount($, code)}>Bu hesaba geç</Button>
-                    <Button key="account-no" onPress={() => setUi($, { pendingCode: '' })}>Vazgeç</Button>
+                    <Button key="account-yes" variant="primary" onPress={() => useAccount($, code)}>{L('Bu hesaba geç', 'Use this account')}</Button>
+                    <Button key="account-no" onPress={() => setUi($, { pendingCode: '' })}>{L('Vazgeç', 'Cancel')}</Button>
                   </Box>
                 </Box>
               )
@@ -1159,36 +1183,36 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
             <Box flexDirection="column" gap={1}>
             <Select
               key="theme"
-              label="Tahta teması"
+              label={L('Tahta teması', 'Board theme')}
               value={settings.theme}
-              options={(Object.keys(THEMES) as Settings['theme'][]).map(k => ({ value: k, label: THEMES[k].name }))}
+              options={(Object.keys(THEMES) as Settings['theme'][]).map(k => ({ value: k, label: nameOf(THEMES[k].name) }))}
               onSelect={v => saveSettings($, { theme: v as Settings['theme'] })}
             />
             <Select
               key="pieces"
-              label="Taş stili"
+              label={L('Taş stili', 'Piece style')}
               value={settings.pieces}
-              options={(Object.keys(PIECE_SETS) as Settings['pieces'][]).map(k => ({ value: k, label: PIECE_SETS[k].name }))}
+              options={(Object.keys(PIECE_SETS) as Settings['pieces'][]).map(k => ({ value: k, label: nameOf(PIECE_SETS[k].name) }))}
               onSelect={v => saveSettings($, { pieces: v as Settings['pieces'] })}
             />
             <Select
               key="pack"
-              label="Ses paketi"
+              label={L('Ses paketi', 'Sound pack')}
               value={settings.pack}
-              options={(Object.keys(SOUND_PACKS) as Settings['pack'][]).map(k => ({ value: k, label: SOUND_PACKS[k].name }))}
+              options={(Object.keys(SOUND_PACKS) as Settings['pack'][]).map(k => ({ value: k, label: nameOf(SOUND_PACKS[k].name) }))}
               onSelect={v => choosePack($, v as Settings['pack'])}
             />
             </Box>
           ) : (
             <Box flexDirection="row" gap={1}>
               <Button key="theme" onPress={() => saveSettings($, { theme: nextOf(Object.keys(THEMES) as Settings['theme'][], settings.theme) })}>
-                {`Tema: ${theme.name} ›`}
+                {`${L('Tema', 'Theme')}: ${nameOf(theme.name)} ›`}
               </Button>
               <Button key="pieces" onPress={() => saveSettings($, { pieces: nextOf(Object.keys(PIECE_SETS) as Settings['pieces'][], settings.pieces) })}>
-                {`Taşlar: ${pieceSet.name} ›`}
+                {`${L('Taşlar', 'Pieces')}: ${nameOf(pieceSet.name)} ›`}
               </Button>
               <Button key="pack" onPress={() => choosePack($, nextOf(Object.keys(SOUND_PACKS) as Settings['pack'][], settings.pack))}>
-                {`Ses: ${SOUND_PACKS[settings.pack].name} ›`}
+                {`${L('Ses', 'Sound')}: ${nameOf(SOUND_PACKS[settings.pack].name)} ›`}
               </Button>
             </Box>
           )}
@@ -1227,13 +1251,13 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
           ) : null}
           <Box flexDirection="row" justifyContent="space-evenly" width="100%">
             <Button key="sound" onPress={() => saveSettings($, { sound: !settings.sound })}>
-              {`Ses: ${onOff(settings.sound)}`}
+              {`${L('Ses', 'Sound')}: ${onOff(settings.sound)}`}
             </Button>
             <Button key="anim" onPress={() => saveSettings($, { anim: !settings.anim })}>
-              {`Efektler: ${onOff(settings.anim)}`}
+              {`${L('Efektler', 'Effects')}: ${onOff(settings.anim)}`}
             </Button>
           </Box>
-          <Button key="back" role="dismiss" onPress={() => setUi($, { view: 'lobby' })}>← Geri</Button>
+          <Button key="back" role="dismiss" onPress={() => setUi($, { view: 'lobby' })}>{L('← Geri', '← Back')}</Button>
         </Box>
       )
     }
@@ -1244,7 +1268,7 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
         const medal = p.rank === 1 ? '🥇' : p.rank === 2 ? '🥈' : p.rank === 3 ? '🥉' : `${p.rank}.`.padStart(3)
         return (
           <Text key={`lead-${p.id}`} bold={p.me || p.id === ui.leaderMe?.id} color={p.rank <= 3 ? 'yellow' : undefined}>
-            {`${medal} ${p.nick.padEnd(20)} ${String(p.r).padStart(5)}   ${p.w}G ${p.l}M ${p.d}B`}
+            {`${medal} ${p.nick.padEnd(20)} ${String(p.r).padStart(5)}   ${record(p.w, p.l, p.d)}`}
           </Text>
         )
       }
@@ -1252,10 +1276,10 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
       return (
         <Box flexDirection="column" gap={1}>
           {header}
-          <Text bold>En iyi oyuncular</Text>
-          {ui.leadersState === 'loading' ? <Text dimColor>Yükleniyor…</Text> : null}
-          {ui.leadersState === 'error' ? <Text color="yellow">Sıralama sunucusuna ulaşılamadı.</Text> : null}
-          {ui.leadersState === 'done' && ui.leaders.length === 0 ? <Text dimColor>Henüz sayılmış maç yok. İlk sen ol!</Text> : null}
+          <Text bold>{L('En iyi oyuncular', 'Top players')}</Text>
+          {ui.leadersState === 'loading' ? <Text dimColor>{L('Yükleniyor…', 'Loading…')}</Text> : null}
+          {ui.leadersState === 'error' ? <Text color="yellow">{L('Sıralama sunucusuna ulaşılamadı.', 'Could not reach the leaderboard server.')}</Text> : null}
+          {ui.leadersState === 'done' && ui.leaders.length === 0 ? <Text dimColor>{L('Henüz sayılmış maç yok. İlk sen ol!', 'No games counted yet. Be the first!')}</Text> : null}
           {ui.leaders.length ? <Box flexDirection="column">{ui.leaders.map(row)}</Box> : null}
           {ui.leaderMe && !mineShown ? (
             <Box flexDirection="column">
@@ -1263,10 +1287,10 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
               {row(ui.leaderMe)}
             </Box>
           ) : null}
-          <Text dimColor>Sıralama puanı sunucuda tutulur: yalnızca iki tarafın da sonucu onayladığı online maçlar sayılır. Üstteki puan bu bilgisayardaki puanın.</Text>
+          <Text dimColor>{L('Sıralama puanı sunucuda tutulur: yalnızca iki tarafın da sonucu onayladığı online maçlar sayılır. Üstteki puan bu bilgisayardaki puanın.', 'The leaderboard rating is kept on the server: only online games whose result both players reported count. The rating at the top is the one on this computer.')}</Text>
           <Box flexDirection="row" justifyContent="space-evenly" width="100%">
-            <Button key="leaders-refresh" onPress={() => loadLeaders($)}>Yenile</Button>
-            <Button key="back-leaders" role="dismiss" onPress={() => setUi($, { view: 'lobby' })}>← Geri</Button>
+            <Button key="leaders-refresh" onPress={() => loadLeaders($)}>{L('Yenile', 'Refresh')}</Button>
+            <Button key="back-leaders" role="dismiss" onPress={() => setUi($, { view: 'lobby' })}>{L('← Geri', '← Back')}</Button>
           </Box>
         </Box>
       )
@@ -1280,27 +1304,27 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
           {ui.busy ? <Text>{ui.busy}</Text> : null}
           {ui.resumable ? (
             <Box flexDirection="column">
-              <Text>Yarım kalan oyunun var: {opponent(ui.resumable)?.nick ?? 'rakip'} ile.</Text>
-              <Button key="resume" onPress={() => resume($)}>Devam et</Button>
+              <Text>{L(`Yarım kalan oyunun var: ${opponent(ui.resumable)?.nick ?? 'rakip'} ile.`, `You have an unfinished game with ${opponent(ui.resumable)?.nick ?? 'an opponent'}.`)}</Text>
+              <Button key="resume" onPress={() => resume($)}>{L('Devam et', 'Resume')}</Button>
             </Box>
           ) : null}
           <Box flexDirection="column" alignItems="center" gap={1} width="100%">
             <Box flexDirection="row" justifyContent="center" gap={2}>
               {TIME_CONTROLS.map(t => (
                 <Button key={`tc${t}`} variant={settings.tc === t ? 'primary' : 'secondary'} onPress={() => saveSettings($, { tc: t })}>
-                  {settings.tc === t ? `● ${t} dk` : `${t} dk`}
+                  {settings.tc === t ? `● ${t} ${L('dk', 'min')}` : `${t} ${L('dk', 'min')}`}
                 </Button>
               ))}
             </Box>
-            <Button key="quick" variant="primary" onPress={() => quickMatch($)}>Hızlı eşleş</Button>
-            <Text dimColor>{`Puanına en yakın, ${settings.tc} dakikalık oyun seçen rakiple eşleşirsin.`}</Text>
+            <Button key="quick" variant="primary" onPress={() => quickMatch($)}>{L('Hızlı eşleş', 'Quick match')}</Button>
+            <Text dimColor>{L(`Puanına en yakın, ${settings.tc} dakikalık oyun seçen rakiple eşleşirsin.`, `You are matched with the closest-rated player who picked ${settings.tc}-minute games.`)}</Text>
           </Box>
           <Box flexDirection="row" justifyContent="space-evenly" width="100%">
-            <Button key="private" onPress={() => openPrivate($)}>Arkadaşla oyna</Button>
-            <Button key="leaders" onPress={() => loadLeaders($)}>Sıralama</Button>
-            <Button key="settings" onPress={() => setUi($, { view: 'settings', error: '' })}>Ayarlar</Button>
+            <Button key="private" onPress={() => openPrivate($)}>{L('Arkadaşla oyna', 'Play a friend')}</Button>
+            <Button key="leaders" onPress={() => loadLeaders($)}>{L('Sıralama', 'Leaderboard')}</Button>
+            <Button key="settings" onPress={() => setUi($, { view: 'settings', error: '' })}>{L('Ayarlar', 'Settings')}</Button>
           </Box>
-          <Input key="join" placeholder="Arkadaşının oda kodu" submitLabel="Katıl" onSubmit={v => joinPrivate($, v)} />
+          <Input key="join" placeholder={L('Arkadaşının oda kodu', 'Your friend\'s room code')} submitLabel={L('Katıl', 'Join')} onSubmit={v => joinPrivate($, v)} />
           {errorRow}
         </Box>
       )
@@ -1315,22 +1339,22 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
           {header}
           {room.isPublic ? (
             <Box flexDirection="column" alignItems="center" gap={1} width="100%">
-              <Text bold>Rakip aranıyor…</Text>
+              <Text bold>{L('Rakip aranıyor…', 'Looking for an opponent…')}</Text>
             </Box>
           ) : isHost ? (
             <Box flexDirection="column" alignItems="center" gap={1} width="100%">
-              <Text dimColor>Oda kodu</Text>
+              <Text dimColor>{L('Oda kodu', 'Room code')}</Text>
               <Text bold size="title">{room.code}</Text>
-              <Text dimColor>Arkadaşın /chess açıp bu kodu girsin.</Text>
+              <Text dimColor>{L('Arkadaşın /chess açıp bu kodu girsin.', 'Your friend opens /chess and enters this code.')}</Text>
             </Box>
           ) : (
-            <Text>{ui.busy || `${room.code} odasına bağlanılıyor…`}</Text>
+            <Text>{ui.busy || L(`${room.code} odasına bağlanılıyor…`, `Joining room ${room.code}…`)}</Text>
           )}
           <Box flexDirection="row" justifyContent="space-evenly" width="100%">
             {!room.isPublic && isHost ? (
-              <Button key="copy" variant="primary" onPress={p => $.ui.copy({ text: room.code, surface: p.surface })}>Kodu kopyala</Button>
+              <Button key="copy" variant="primary" onPress={p => $.ui.copy({ text: room.code, surface: p.surface })}>{L('Kodu kopyala', 'Copy code')}</Button>
             ) : null}
-            <Button key="cancel" onPress={() => leave($)}>Vazgeç</Button>
+            <Button key="cancel" onPress={() => leave($)}>{L('Vazgeç', 'Cancel')}</Button>
           </Box>
           {errorRow}
         </Box>
@@ -1422,7 +1446,7 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
       const target = targets.has(sq)
       if (target && p) bg = theme.capture
       const glyph = p ? GLYPH[p] : target ? '•' : ' '
-      const label = `${sqName(sq)}${p ? ' ' + (p === p.toUpperCase() ? 'beyaz ' : 'siyah ') + NAME[p.toUpperCase()] : ''}`
+      const label = `${sqName(sq)}${p ? ' ' + (p === p.toUpperCase() ? L('beyaz ', 'white ') : L('siyah ', 'black ')) + NAME(p.toUpperCase()) : ''}`
       return (
         <Button key={`sq-${sqName(sq)}`} label={label} plain onPress={() => pressSquare($, sq)}>
           <Text backgroundColor={bg} color={target && !p ? '#3A5A2A' : '#111111'}>{` ${glyph} `}</Text>
@@ -1434,14 +1458,14 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
     // Who did it, said plainly: "selin teslim oldu", not just "teslim".
     const won = gs.winner !== null && gs.winner === side
     const why =
-      gs.reason === 'resign' ? (won ? `${opp.nick} teslim oldu` : 'teslim oldun')
-      : gs.reason === 'time' ? (won ? `${opp.nick} süresi bitti` : 'süren bitti')
-      : gs.reason === 'left' ? `${opp.nick} oyundan ayrıldı`
-      : (REASON[gs.reason] ?? gs.reason)
+      gs.reason === 'resign' ? (won ? L(`${opp.nick} teslim oldu`, `${opp.nick} resigned`) : L('teslim oldun', 'you resigned'))
+      : gs.reason === 'time' ? (won ? L(`${opp.nick} süresi bitti`, `${opp.nick} ran out of time`) : L('süren bitti', 'you ran out of time'))
+      : gs.reason === 'left' ? L(`${opp.nick} oyundan ayrıldı`, `${opp.nick} left the game`)
+      : REASON(gs.reason ?? '')
     if (gs.over) {
-      status = gs.winner === null ? `Berabere (${why}).` : gs.winner === side ? `Kazandın! (${why})` : `Kaybettin (${why}).`
-    } else if (myTurn) status = gs.outcome.over === false && gs.outcome.check ? 'Şah! Sıra sende.' : 'Sıra sende.'
-    else status = `${opp.nick} düşünüyor…`
+      status = gs.winner === null ? L(`Berabere (${why}).`, `Draw (${why}).`) : gs.winner === side ? L(`Kazandın! (${why})`, `You won! (${why})`) : L(`Kaybettin (${why}).`, `You lost (${why}).`)
+    } else if (myTurn) status = gs.outcome.over === false && gs.outcome.check ? L('Şah! Sıra sende.', 'Check! Your move.') : L('Sıra sende.', 'Your move.')
+    else status = L(`${opp.nick} düşünüyor…`, `${opp.nick} is thinking…`)
 
     const promo = ui.promo
     const pieceStyle = settings.pieces === 'harf' ? 'letter' : settings.pieces === 'cizgi' ? 'flat' : 'staunton'
@@ -1452,13 +1476,13 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
       Svg && gs.over
         ? resultCardSvg({
             kind: gs.winner === null ? 'draw' : gs.winner === side ? 'win' : 'lose',
-            title: gs.winner === null ? 'Berabere' : gs.winner === side ? 'Kazandın' : 'Kaybettin',
-            sub: why.charAt(0).toLocaleUpperCase('tr') + why.slice(1),
+            title: gs.winner === null ? L('Berabere', 'Draw') : gs.winner === side ? L('Kazandın', 'You won') : L('Kaybettin', 'You lost'),
+            sub: why.charAt(0).toLocaleUpperCase(getLang()) + why.slice(1),
             me: { nick: profile.nick, rating: profile.rating, color: side },
             opp: { nick: opp.nick, rating: opp.r, color: side === 'w' ? 'b' : 'w' },
             delta: typeof room.delta === 'number' ? room.delta : null,
-            tc: room.tc ? `${room.tc} dakika` : 'Süresiz',
-            hint: 'Tahtayı görmek için tıkla',
+            tc: room.tc ? L(`${room.tc} dakika`, `${room.tc} minutes`) : L('Süresiz', 'Untimed'),
+            hint: L('Tahtayı görmek için tıkla', 'Click to see the board'),
           })
         : null
     const sizes: [number, number][] = [[13, 5], [10, 4], [8, 3], [5, 2]]
@@ -1586,7 +1610,7 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
       const took = color === 'w' ? material.byWhite : material.byBlack
       const lead = color === 'w' ? material.lead : -material.lead
       const turn = !gs.over && gs.pos.turn === color
-      const name = color === 'w' ? 'Beyaz' : 'Siyah'
+      const name = color === 'w' ? L('Beyaz', 'White') : L('Siyah', 'Black')
       return (
         <Box key={key} flexDirection="row" justifyContent="space-between" alignItems="center" width={barWidth}>
           <Box flexDirection="row" gap={1} alignItems="center">
@@ -1647,16 +1671,16 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
       <Box key="actions" flexDirection="row" gap={1}>
         {room.left ? null : (
           <Button key="rematch" variant="primary" onPress={() => rematch($)}>
-            {room.votes.includes(room.me) ? 'Rövanş bekleniyor…' : room.votes.length ? 'Rövanşı kabul et' : 'Rövanş'}
+            {room.votes.includes(room.me) ? L('Rövanş bekleniyor…', 'Rematch offered…') : room.votes.length ? L('Rövanşı kabul et', 'Accept rematch') : L('Rövanş', 'Rematch')}
           </Button>
         )}
-        <Button key="quick-again" onPress={() => leave($).then(() => quickMatch($))}>Yeni rakip</Button>
-        <Button key="lobby" onPress={() => leave($)}>Lobi</Button>
+        <Button key="quick-again" onPress={() => leave($).then(() => quickMatch($))}>{L('Yeni rakip', 'New opponent')}</Button>
+        <Button key="lobby" onPress={() => leave($)}>{L('Lobi', 'Lobby')}</Button>
       </Box>
     ) : (
       <Box key="actions" flexDirection="row" gap={1}>
-        <Button key="resign" onPress={() => resign($)}>Teslim ol</Button>
-        <Button key="leave" onPress={() => leave($)}>Çık</Button>
+        <Button key="resign" onPress={() => resign($)}>{L('Teslim ol', 'Resign')}</Button>
+        <Button key="leave" onPress={() => leave($)}>{L('Çık', 'Leave')}</Button>
       </Box>
     )
 
@@ -1696,7 +1720,7 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
         <Text bold={myTurn || gs.over}>{status}</Text>
         {promo ? (
           <Box flexDirection="row" gap={1}>
-            <Text>Terfi:</Text>
+            <Text>{L('Terfi:', 'Promote:')}</Text>
             {(['q', 'r', 'b', 'n'] as const).map(k => (
               <Button key={`promo-${k}`} onPress={() => sendMove($, sqName(promo.from) + sqName(promo.to) + k)}>
                 {GLYPH[side === 'w' ? k.toUpperCase() : k]}
@@ -1706,7 +1730,7 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
         ) : null}
         {buttons}
         {moveList}
-        {room.note ? <Text dimColor>{room.note}</Text> : null}
+        {room.note ? <Text dimColor>{NOTE(room.note)}</Text> : null}
         {errorRow}
       </Box>
     )

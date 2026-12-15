@@ -75,6 +75,8 @@ export type Settings = {
   anim: boolean
   /** Minutes per player for new games. */
   tc: 1 | 5 | 10
+  /** The language the mod speaks. */
+  lang: 'tr' | 'en'
 }
 
 /** One row of the leaderboard, as the server answers it. */
