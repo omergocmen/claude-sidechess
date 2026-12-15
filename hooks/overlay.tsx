@@ -15,25 +15,28 @@ export type OverlayProps = {
   m: number
 }
 
-type Drag = { from: number; over: number }
+type Drag = { from: number; over: number; x: number; y: number }
 
 const Overlay: ClientModule<OverlayProps, Drag | null> = (p, surface) => {
   const { Box } = surface.elements
   const k = Math.max(1, p.k)
   const m = Math.max(1, p.m)
 
-  const squareAt = (ev: ClientPointerEvent): number => {
-    const x = ev.fine?.x ?? ev.x + 0.5
-    const y = ev.fine?.y ?? ev.y + 0.5
-    // The layer covers the board exactly; it may count its own cells, so
-    // map by the fraction of the region the pointer is at.
+  // Where the pointer is, as a fraction of the board (0..1 across and down):
+  // the layer covers the board exactly and may count its own cells.
+  const at = (ev: ClientPointerEvent) => {
     const cols = surface.columns > 0 ? surface.columns : 8 * k
     const rows = surface.rows > 0 ? surface.rows : 8 * m
-    const col = Math.floor((x / cols) * 8)
-    const row = Math.floor((y / rows) * 8)
+    return { x: (ev.fine?.x ?? ev.x + 0.5) / cols, y: (ev.fine?.y ?? ev.y + 0.5) / rows }
+  }
+  const squareAt = (ev: ClientPointerEvent): number => {
+    const { x, y } = at(ev)
+    const col = Math.floor(x * 8)
+    const row = Math.floor(y * 8)
     if (col < 0 || col > 7 || row < 0 || row > 7) return -1
     return row * 8 + col
   }
+  const round = (v: number) => Math.round(v * 1000) / 1000
 
   surface.onPointer(ev => {
     if (!p.interactive) return
@@ -41,20 +44,25 @@ const Overlay: ClientModule<OverlayProps, Drag | null> = (p, surface) => {
     if (ev.type === 'down' && (!ev.button || ev.button === 'left')) {
       const i = squareAt(ev)
       if (i < 0) return
-      surface.post({ t: 'down', i })
-      surface.setState({ from: i, over: i })
+      const { x, y } = at(ev)
+      surface.post({ t: 'down', i, x: round(x), y: round(y), ts: Date.now() })
+      surface.setState({ from: i, over: i, x, y })
       return
     }
+    // The held piece follows the pointer: say where it is whenever it reaches
+    // another cell (the board draws it on whole cells), or another square.
     if (ev.type === 'move' && drag) {
       const i = squareAt(ev)
-      if (i !== drag.over) {
-        surface.post({ t: 'over', i, from: drag.from })
-        surface.setState({ from: drag.from, over: i })
+      const { x, y } = at(ev)
+      const cell = (v: number, n: number) => Math.round(v * 8 * n)
+      if (i !== drag.over || cell(x, k) !== cell(drag.x, k) || cell(y, m) !== cell(drag.y, m)) {
+        surface.post({ t: 'over', i, from: drag.from, x: round(x), y: round(y), ts: Date.now() })
+        surface.setState({ from: drag.from, over: i, x, y })
       }
       return
     }
     if (ev.type === 'up' && drag) {
-      surface.post({ t: 'up', i: squareAt(ev), from: drag.from })
+      surface.post({ t: 'up', i: squareAt(ev), from: drag.from, ts: Date.now() })
       surface.setState(null)
       return
     }

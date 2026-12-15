@@ -289,7 +289,8 @@ export function boardSvg(b: BoardArt): string {
 export type TallSquareArt = Omit<SquareArt, 'size' | 'fileLabel' | 'rankLabel'> & {
   /** The piece is held elsewhere: a faint ghost stays. */
   ghost?: boolean
-  /** The held piece is over this square: lifted and framed. */
+  /** The held piece is over this square: the square is framed (the piece
+   * itself follows the pointer, drawn by `floatingPieceSvg`). */
   lift?: string | null
 }
 
@@ -297,7 +298,32 @@ export type TallSquareArt = Omit<SquareArt, 'size' | 'fileLabel' | 'rankLabel'> 
 // again, most of them unchanged, and gets the very same strings back.
 const drawnSquares = new WeakMap<Theme, Map<string, string>>()
 
+/** A square's own colour on the cell board: its shade, tinted for the last
+ * move and for the piece picked up. The cell box paints it, so the picture on
+ * top carries no background and an empty square needs none at all. */
+export function squareColor(t: Theme, light: boolean, last: boolean, selected: boolean): string {
+  let c = light ? t.light : t.dark
+  if (last) c = mix(c, light ? t.lastLight : t.lastDark, 0.62)
+  if (selected) c = mix(c, t.selected, 0.7)
+  return c
+}
+
+function mix(a: string, b: string, w: number): string {
+  const rgb = (h: string) => {
+    const s = h.replace('#', '')
+    const f = s.length === 3 ? s.split('').map(ch => ch + ch).join('') : s
+    return [0, 2, 4].map(i => parseInt(f.slice(i, i + 2), 16) || 0)
+  }
+  const x = rgb(a)
+  const y = rgb(b)
+  return '#' + x.map((v, i) => Math.round(v + (y[i]! - v) * w).toString(16).padStart(2, '0')).join('')
+}
+
+/** What a square of the cell board draws over its colour: its piece, the
+ * target mark, the check glow, the capture burst, the frame under a dragged
+ * piece; '' when nothing (the box's colour is the whole square). */
 export function tallSquareSvg(a: TallSquareArt): string {
+  if (!a.piece && !a.target && !a.check && !a.burst && !a.lift) return ''
   const sig = `${+a.light}${+a.last}${+a.selected}${+a.target}${+a.check}${+a.drop}${+a.burst}${+!!a.ghost}|${a.piece ?? ''}|${a.lift ?? ''}|${a.style}|${a.letter}|${a.seed}`
   let seen = drawnSquares.get(a.theme)
   if (!seen) drawnSquares.set(a.theme, (seen = new Map()))
@@ -313,11 +339,7 @@ function drawTallSquare(a: TallSquareArt): string {
   const t = a.theme
   const H = 160
   const cy = H / 2
-  const base = a.light ? t.light : t.dark
-  const out: string[] = [`<rect width="100" height="${H}" fill="${base}"/>`]
-  if (t.wood) out.push(`<g transform="scale(1 ${H / 100})">${wood(a.light, a.seed)}</g>`)
-  if (a.last) out.push(`<rect width="100" height="${H}" fill="${a.light ? t.lastLight : t.lastDark}" opacity="0.62"/>`)
-  if (a.selected) out.push(`<rect width="100" height="${H}" fill="${t.selected}" opacity="0.7"/>`)
+  const out: string[] = []
   if (a.check) {
     out.push(
       `<radialGradient id="k${a.seed}"><stop offset="0" stop-color="${t.check}"/><stop offset=".6" stop-color="${t.check}" stop-opacity=".7"/><stop offset="1" stop-color="${t.check}" stop-opacity="0"/></radialGradient>` +
@@ -340,7 +362,7 @@ function drawTallSquare(a: TallSquareArt): string {
   }
   // The piece box (0..100) sits in the middle of the tall square.
   const dy = cy - 50
-  if (a.piece && !a.lift) {
+  if (a.piece) {
     const drop = a.drop
       ? `<animateTransform attributeName="transform" type="translate" values="0 -16;0 3;0 0" keyTimes="0;.7;1" dur=".28s" fill="freeze"/>`
       : ''
@@ -357,7 +379,27 @@ function drawTallSquare(a: TallSquareArt): string {
   }
   if (a.lift) {
     out.push(`<rect x="3" y="${dy + 3}" width="94" height="94" fill="none" stroke="rgba(255,255,255,.9)" stroke-width="6"/>`)
-    out.push(`<g transform="translate(0 ${dy})"><g transform="translate(50 50) scale(1.08) translate(-50 -54)">${art(a.lift, `l${a.seed}`)}</g></g>`)
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="${H * 10}" viewBox="0 0 100 ${H}">${out.join('')}</svg>`
+}
+
+const floating = new Map<string, string>()
+
+/** The piece under the pointer while it is dragged, as chess.com draws it:
+ * a little larger, on nothing, with a deeper shadow. As tall as a square
+ * picture (100 by 160), the piece in the middle, so it centres the same way. */
+export function floatingPieceSvg(piece: string, style: TallSquareArt['style'], letter: string): string {
+  const key = `${piece}|${style}|${letter}`
+  const have = floating.get(key)
+  if (have !== undefined) return have
+  const art =
+    style === 'letter'
+      ? `<text x="50" y="53" text-anchor="middle" dominant-baseline="central" font-family="Segoe UI,Arial,sans-serif" font-size="58" font-weight="800" fill="${piece === piece.toUpperCase() ? '#FFFFFF' : '#151515'}" stroke="${piece === piece.toUpperCase() ? '#151515' : '#E8E8E8'}" stroke-width="2.5" paint-order="stroke">${esc(letter || piece)}</text>`
+      : pieceMarkup(piece, 'float', style === 'flat')
+  const made =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1600" viewBox="0 0 100 160">` +
+    `<ellipse cx="50" cy="${80 + 42}" rx="30" ry="7" fill="#000" opacity="0.22"/>` +
+    `<g transform="translate(0 30)"><g transform="translate(50 52) scale(1.02) translate(-50 -54)">${art}</g></g></svg>`
+  floating.set(key, made)
+  return made
 }

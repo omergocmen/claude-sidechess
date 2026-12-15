@@ -6,7 +6,7 @@ import { type Side, legalMoves, materialOf, replay, sqName } from './chess.ts'
 import { moveLines, pairWidth } from './movelist.ts'
 import { PIECE_SETS, SOUND_PACKS, THEMES, cleanSettings, inkOf } from './style.ts'
 import { type Sound, soundAsset, soundOfSan } from './sounds.ts'
-import { bannerSvg, squareSvg, tallSquareSvg } from './svgboard.ts'
+import { bannerSvg, floatingPieceSvg, squareColor, squareSvg, tallSquareSvg } from './svgboard.ts'
 import { chooseMove, makeBotProfile, shouldResign, thinkTime } from './bot.ts'
 import {
   type Msg, type Room,
@@ -120,6 +120,28 @@ async function startPlayer($: $) {
     })()
   } catch {
     player = null
+  }
+}
+
+// TEMPORARY: timings from the real pane, to find what makes it slow. Kept in
+// the plugin's own data folder, written at most once a second.
+const perfLines: string[] = []
+let perfPath: string | null | undefined
+let perfWritten = 0
+async function perf($: $, what: string, data: Record<string, unknown>) {
+  perfLines.push(`${new Date().toISOString().slice(11, 23)} ${what} ${JSON.stringify(data)}`)
+  if (perfLines.length > 400) perfLines.splice(0, perfLines.length - 400)
+  const now = Date.now()
+  if (now - perfWritten < 1000) return
+  perfWritten = now
+  try {
+    if (perfPath === undefined) {
+      const env = await $.process.hookEnv()
+      perfPath = env.CLAUDE_PLUGIN_DATA ? `${env.CLAUDE_PLUGIN_DATA}/perf.log` : null
+    }
+    if (perfPath) await $.fs.write(perfPath, perfLines.join('\n'))
+  } catch {
+    perfPath = null
   }
 }
 
@@ -622,8 +644,9 @@ async function pressSquare($: $, sq: number) {
   if (mine && ui.selected !== sq) await sfx($, 'select')
 }
 
-/** The pointer went down on a square: move there, or pick up a piece. */
-async function pointerDown($: $, sq: number) {
+/** The pointer went down on a square: move there, or pick up a piece, which
+ * then follows the pointer from `x`, `y` (fractions of the board). */
+async function pointerDown($: $, sq: number, x?: number, y?: number) {
   const room = await read($, roomAtom)
   const ui = await read($, uiAtom)
   if (!room || sq < 0) return
@@ -642,16 +665,18 @@ async function pointerDown($: $, sq: number) {
   }
   const piece = gs.pos.board[sq] ?? null
   const mine = piece !== null && (piece === piece.toUpperCase() ? 'w' : 'b') === side
-  await setUi($, { selected: mine ? sq : -1, promo: null, error: '' })
+  const hold = mine && typeof x === 'number' && typeof y === 'number' ? { from: sq, over: sq, x, y } : null
+  await setUi($, { selected: mine ? sq : -1, promo: null, error: '', hold })
   if (mine && ui.selected !== sq) await sfx($, 'select')
 }
 
-/** The pointer moved while a piece is held: the square beneath it. */
-async function pointerOver($: $, sq: number, from: number) {
+/** The pointer moved while a piece is held: where it is, and the square beneath. */
+async function pointerOver($: $, sq: number, from: number, x?: number, y?: number) {
   const ui = await read($, uiAtom)
   if (from < 0 || ui.selected !== from) return
-  if (ui.hold?.from === from && ui.hold.over === sq) return
-  await setUi($, { hold: { from, over: sq } })
+  const h = ui.hold
+  if (h?.from === from && h.over === sq && h.x === x && h.y === y) return
+  await setUi($, { hold: { from, over: sq, x, y } })
 }
 
 /** The pointer came up: a piece dragged from `from` is dropped on `sq`. */
@@ -753,8 +778,12 @@ export const register: Register = on => {
 
   // A square clicked on the cell board: its index in display order.
   on('ui.message', async ($, e, next) => {
+    const t0 = Date.now()
+    const sent = (e.data as { ts?: unknown } | null)?.ts
+    const kind = (e.data as { t?: unknown } | null)?.t
+    const handle = async () => {
     const data = e.data as { t?: unknown; i?: unknown } | null
-    const drag = e.data as { t?: unknown; i?: unknown; from?: unknown } | null
+    const drag = e.data as { t?: unknown; i?: unknown; from?: unknown; x?: unknown; y?: unknown } | null
     if (e.requestId === PANE && e.element === 'board' && drag && (drag.t === 'down' || drag.t === 'over' || drag.t === 'up') && typeof drag.i === 'number') {
       const room = await read($, roomAtom)
       if (room) {
@@ -766,8 +795,11 @@ export const register: Register = on => {
           return rank * 8 + file
         }
         const from = typeof drag.from === 'number' ? toSq(drag.from) : -1
-        if (drag.t === 'down') await pointerDown($, toSq(drag.i))
-        else if (drag.t === 'over') await pointerOver($, toSq(drag.i), from)
+        const frac = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(1.1, Math.max(-0.1, v)) : undefined)
+        const px = frac(drag.x)
+        const py = frac(drag.y)
+        if (drag.t === 'down') await pointerDown($, toSq(drag.i), px, py)
+        else if (drag.t === 'over') await pointerOver($, toSq(drag.i), from, px, py)
         else await pointerUp($, toSq(drag.i), from)
       }
       return next(e)
@@ -783,6 +815,12 @@ export const register: Register = on => {
       }
     }
     return next(e)
+    }
+    try {
+      return await handle()
+    } finally {
+      await perf($, 'msg', { t: kind, wait: typeof sent === 'number' ? t0 - sent : null, ms: Date.now() - t0 })
+    }
   })
 
   on('command.run', { command: 'chess' }, async $ => {
@@ -792,7 +830,10 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    return drawPane($, e)
+    const t0 = Date.now()
+    const tree = await drawPane($, e)
+    await perf($, 'render', { ms: Date.now() - t0 })
+    return tree
   })
 }
 
@@ -1140,8 +1181,16 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
       const fresh = settings.anim && now - seenMove.at < 1200
       const last = gs.last
       const captured = !!last && room.moves.length > 0 && lastSan.includes('x')
-      const held = ui.hold && ui.hold.from === ui.selected && ui.hold.over >= 0 && ui.hold.over !== ui.hold.from ? ui.hold : null
-      const heldPiece = held ? (gs.pos.board[held.from] ?? null) : null
+      // A piece being dragged: it follows the pointer; a ghost stays on its
+      // square and the square beneath is framed.
+      const dragging = ui.hold && ui.hold.from === ui.selected && typeof ui.hold.x === 'number' && typeof ui.hold.y === 'number' ? ui.hold : null
+      const draggedPiece = dragging ? (gs.pos.board[dragging.from] ?? null) : null
+      const held = dragging && draggedPiece && dragging.over >= 0 && dragging.over !== dragging.from ? dragging : null
+      const heldPiece = held ? draggedPiece : null
+      // The dragged piece's box, a little larger than a square; a Pane places
+      // Boxes on whole cells, so it moves a cell at a time.
+      const liftW = Math.round(k * 1.2)
+      const liftH = Math.max(m + 1, Math.round(m * 1.2))
       const rows = ranks.map((r, row) => (
         <Box key={`r${r}`} flexDirection="row" height={m}>
           {files.map((f, col) => {
@@ -1153,14 +1202,16 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
               light, theme, piece: pc, style: pieceStyle, letter: pc ? pieceSet.glyph(pc) : '',
               last: isLast, selected: sq === ui.selected, target: targets.has(sq), check: sq === checkSq,
               drop: fresh && !!last && last.to === sq, burst: fresh && !!last && last.to === sq && captured, seed: sq + 1,
-              ghost: !!held && held.from === sq, lift: held && held.over === sq ? heldPiece : null,
+              ghost: !!dragging && !!draggedPiece && dragging.from === sq, lift: held && held.over === sq ? heldPiece : null,
             })
             const coord = light ? theme.dark : theme.light
             return (
-              <Box key={`s${sq}`} position="relative" width={k} height={m} overflow="hidden" flexDirection="column" justifyContent="center" backgroundColor={light ? theme.light : theme.dark}>
-                <Box flexShrink={0}>
-                  <Svg key={`a${sq}`} source={art} alt="" />
-                </Box>
+              <Box key={`s${sq}`} position="relative" width={k} height={m} overflow="hidden" flexDirection="column" justifyContent="center" backgroundColor={squareColor(theme, light, isLast, sq === ui.selected)}>
+                {art ? (
+                  <Box flexShrink={0}>
+                    <Svg key={`a${sq}`} source={art} alt="" />
+                  </Box>
+                ) : null}
                 {col === 0 ? (
                   <Box position="absolute" top={0} left={0}>
                     <Text bold color={coord}>{String(r + 1)}</Text>
@@ -1180,6 +1231,23 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
         <Box flexDirection="column">
           <Box position="relative" flexDirection="column" width={8 * k} height={8 * m} flexShrink={0}>
             {rows}
+            {dragging && draggedPiece ? (
+              <Box
+                key="dragged"
+                position="absolute"
+                left={Math.round((dragging.x ?? 0) * 8 * k - liftW / 2)}
+                top={Math.round((dragging.y ?? 0) * 8 * m - liftH / 2)}
+                width={liftW}
+                height={liftH}
+                overflow="hidden"
+                flexDirection="column"
+                justifyContent="center"
+              >
+                <Box flexShrink={0}>
+                  <Svg key="dragged-art" source={floatingPieceSvg(draggedPiece, pieceStyle, pieceSet.glyph(draggedPiece))} alt="" />
+                </Box>
+              </Box>
+            ) : null}
             <Box position="absolute" top={0} left={0}>
               <Client key="board" module="./overlay.tsx" width={8 * k} height={8 * m} props={{ interactive: myTurn, k, m }} />
             </Box>

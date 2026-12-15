@@ -49,6 +49,8 @@ async function drag(ui: Mounted, from: string, to: string, asWhite: boolean) {
   await ui.pointer({ type: 'down', ...a, button: 'left', in: 'board' })
   await ui.pointer({ type: 'move', ...b, button: 'left', in: 'board' })
   // While held, the picture draws the piece lifted over the square beneath.
+  // While held, the piece follows the pointer and the square beneath is framed.
+  expect(JSON.stringify(await ui.drawn())).toContain('pgfloat')
   expect(JSON.stringify(await ui.drawn())).toContain('rgba(255,255,255,.9)')
   await ui.pointer({ type: 'up', ...b, button: 'left', in: 'board' })
 }

@@ -81,7 +81,7 @@ export type Ui = {
   /** A game saved by an earlier session, offered in the lobby. */
   resumable: Room | null
   /** A piece held under the pointer: its square and the square beneath. */
-  hold?: { from: number; over: number } | null
+  hold?: { from: number; over: number; x?: number; y?: number } | null
 }
 
 declare module 'claude-code' {
