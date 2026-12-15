@@ -29,13 +29,18 @@ const Clock: ClientModule<ClockProps, number> = (p, surface) => {
   const { Box, Text } = surface.elements
   if (surface.state === undefined) {
     surface.setState(0)
-    // Ten times a second while it runs; a still clock does nothing.
+    // Looked at ten times a second while it runs, drawn again only when
+    // what it shows changes: once a second, ten times in the last 20.
     surface.every(100, () => {
-      if (live.get(surface)?.running) surface.setState((surface.state ?? 0) + 1)
+      const q = live.get(surface)
+      if (!q?.running) return
+      const text = formatClock(leftOf(q))
+      if (text !== shown.get(surface)) surface.setState((surface.state ?? 0) + 1)
     })
   }
   live.set(surface, p)
-  const left = p.running ? p.ms - (Date.now() - p.since) : p.ms
+  const left = leftOf(p)
+  shown.set(surface, formatClock(left))
   const low = p.running && left < 10_000
   const bg = low ? '#C0392B' : p.running ? '#FFFFFF' : '#2B2A27'
   const fg = low ? '#FFFFFF' : p.running ? '#1A1A1A' : '#9E9D9A'
@@ -51,5 +56,7 @@ const Clock: ClientModule<ClockProps, number> = (p, surface) => {
 // Each clock's latest props, which its frame clock reads: the module is
 // shared by both clocks on the board.
 const live = new WeakMap<object, ClockProps>()
+const shown = new WeakMap<object, string>()
+const leftOf = (p: ClockProps) => (p.running ? p.ms - (Date.now() - p.since) : p.ms)
 
 export default Clock

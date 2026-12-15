@@ -98,6 +98,14 @@ export function newRoom(init: Partial<Room> & Pick<Room, 'mode' | 'me'>): Room {
   }
 }
 
+/** Who wins when `flagged` runs out of time: the other side, unless it has
+ * only its king left, which is a draw. */
+export function timeWinner(board: readonly (string | null)[], flagged: Side): Side | null {
+  const other: Side = flagged === 'w' ? 'b' : 'w'
+  const theirs = board.filter(p => p && (p === p.toUpperCase() ? 'w' : 'b') === other && p.toLowerCase() !== 'k')
+  return theirs.length ? other : null
+}
+
 /** m:ss, and under 20 s the tenths too (0:09.4), as chess.com shows it. */
 export function formatClock(ms: number): string {
   const t = Math.max(0, ms)
@@ -174,10 +182,7 @@ export function gameState(room: Room) {
   let winner: Side | null = null
   let reason = ''
   if (room.flagged) {
-    // Out of time loses, unless the other side has only its king left.
-    const other: Side = room.flagged === 'w' ? 'b' : 'w'
-    const theirs = r.pos.board.filter(p => p && (p === p.toUpperCase() ? 'w' : 'b') === other && p.toLowerCase() !== 'k')
-    winner = theirs.length ? other : null
+    winner = timeWinner(r.pos.board, room.flagged)
     reason = 'time'
   } else if (room.resigned) {
     winner = room.resigned === 'w' ? 'b' : 'w'
@@ -217,7 +222,8 @@ export function applyMsg(room: Room, msg: Msg): Room {
       if (!findMove(gs.pos, msg.m)) return room
       const was = clockState(room)
       const mover = moverOf(room.moves.length)
-      const c = typeof msg.c === 'number' ? msg.c : was[mover]
+      // Nobody gains time by saying so: no more than the mover had.
+      const c = typeof msg.c === 'number' ? Math.min(msg.c, was[mover]) : was[mover]
       const clock = [...(room.clock ?? []).slice(0, room.moves.length), c]
       while (clock.length < room.moves.length + 1) clock.unshift(was.tc * 60_000)
       const mine = msg.p === room.me

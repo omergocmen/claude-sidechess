@@ -527,7 +527,9 @@ async function afterChange($: $) {
 
 /** How long past a clock's end its flag is waited for: the opponent's own
  * client says it first; mine says it for them after a moment of network. */
-const graceOf = (room: Room, s: Side) => (room.mode === 'online' && s !== mySide(room) ? 2500 : 0)
+// Longer than the slowest delivery (a client with no stream polls every 5 s),
+// so nobody loses a move that was on its way.
+const graceOf = (room: Room, s: Side) => (room.mode === 'online' && s !== mySide(room) ? 8000 : 0)
 
 /** Sets the timer that ends the game when the running clock runs out. */
 async function armFlag($: $) {
@@ -910,7 +912,11 @@ export const register: Register = on => {
       await afterChange($)
       if (live.mode === 'online') startLoop($, 500)
     } else if (saved?.room && (await $.clock.now()) - saved.savedAt < KEEP_ROOM_MS && !gameState(saved.room).over) {
-      await setUi($, { resumable: fixRoom(saved.room) })
+      // A timed game whose clock ran out while it was away is not offered.
+      const room = fixRoom(saved.room)
+      const cs = clockState(room)
+      const out = cs.running !== null && (await $.clock.now()) - cs.since >= cs[cs.running]
+      if (!out) await setUi($, { resumable: room })
     }
     return next(e)
   })

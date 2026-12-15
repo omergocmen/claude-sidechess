@@ -24,7 +24,7 @@ claude plugin install sidechess --marketplace omergocmen/claude-sidechess
 
 ## Özellikler
 
-- **1, 5 ve 10 dakikalık oyunlar:** Lobide süreyi seç; her oyuncunun kendi saati var. Süren biterse kaybedersin (rakibin yalnız şahı kaldıysa berabere). Son 20 saniyede saat onda birleri de gösterir ve kırmızıya döner.
+- **1, 5 ve 10 dakikalık oyunlar:** Lobide süreyi seç; her oyuncunun kendi saati var. Süren biterse kaybedersin (rakibin yalnız şahı kaldıysa berabere). Son 20 saniyede saat onda birleri de gösterir, son 10 saniyede kırmızıya döner.
 - **Hızlı eşleş:** Lobide bekleyen, aynı süreyi seçmiş ve puanı sana en yakın oyuncuyla saniyeler içinde eşleşirsin. Kimse yoksa puanına yakın, kendi oyun stili olan bir rakip oyuna girer; bekleme yok.
 - **Arkadaşla oyna:** 6 karakterlik oda kodu üretilir, arkadaşın `/chess` açıp kodu girer.
 - **Sürükle-bırak:** Taşı tut, imleçle birlikte gelir, bırak. İstersen tıkla-tıkla da oynarsın. Gidebileceği kareler noktayla gösterilir.
@@ -37,7 +37,7 @@ claude plugin install sidechess --marketplace omergocmen/claude-sidechess
 
 ## Nasıl çalışır, gizlilik
 
-Hamleler ücretsiz ve herkese açık [ntfy.sh](https://ntfy.sh) üzerinden taşınır: oda kodunu bilen hamleleri görebilir. Oda konusuna açık tutulan tek bir bağlantı sayesinde rakibin hamlesi yarım saniye içinde ekranda olur. Bağlantı kurulamazsa mod birkaç saniyede bir sorarak devam eder. Mesajlarda yalnızca rastgele bir oyuncu kimliği, takma ad, puan ve hamleler bulunur. Gelen her mesaj doğrulanır; kuraldışı ya da sırası gelmemiş hamleler yok sayılır.
+Hamleler ücretsiz ve herkese açık [ntfy.sh](https://ntfy.sh) üzerinden taşınır: oda kodunu bilen hamleleri görebilir. Oda konusuna açık tutulan tek bir bağlantı sayesinde rakibin hamlesi yarım saniye içinde ekranda olur. Anlık bağlantı Claude Code 2.1.345 ya da daha yenisini ister; daha eski sürümde mod birkaç saniyede bir sorarak devam eder. Mesajlarda yalnızca rastgele bir oyuncu kimliği, takma ad, puan ve hamleler bulunur. Gelen her mesaj doğrulanır; kuraldışı ya da sırası gelmemiş hamleler yok sayılır.
 
 **Sıralama:** Online maçların sonucu küçük bir sıralama sunucusuna (`server/leaderboard.js`) gönderilir: rastgele bir kimlik, takma ad ve sonuç. Bir maç ancak iki oyuncu da aynı sonucu bildirirse sayılır ve puanı sunucu hesaplar; aynı IP'den oynanan maçlar sayılmaz. Bağlantı şimdilik düz HTTP'dir. Sunucuya ulaşılamazsa oyun etkilenmez, yalnızca sıralama görünmez.
 

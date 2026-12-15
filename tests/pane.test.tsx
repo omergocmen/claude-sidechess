@@ -6,7 +6,8 @@ import { SOUND_PACKS, THEMES, cleanSettings } from '../hooks/style.ts'
 import { SOUNDS, soundAsset, soundOfSan } from '../hooks/sounds.ts'
 import { materialOf, replay } from '../hooks/chess.ts'
 import { moveLines } from '../hooks/movelist.ts'
-import { applyMsg, clockState, formatClock, gameState, newRoom, openSeeks, parseMsg } from '../hooks/room.ts'
+import { applyMsg, clockState, formatClock, gameState, newRoom, openSeeks, parseMsg, timeWinner } from '../hooks/room.ts'
+import Clock from '../hooks/clock.tsx'
 
 const PANE = {
   plugin: 'sidechess',
@@ -487,11 +488,18 @@ test('the clocks: each move carries its mover\'s time, a flag ends the game, a l
   const synced = applyMsg(moved, { v: 1, t: 'move', p: host.id, g: 0, n: 2, m: 'g1f3', c: 10 })
   expect(synced.sync).toBe(3)
   expect(applyMsg(synced, { v: 1, t: 'flag', p: guest.id, g: 0, n: 2, s: 'w' })).toBe(synced)
-  // Out of time against a lone king is a draw.
+  // Out of time loses to anything that can mate; against a lone king it is a draw.
+  const board: (string | null)[] = Array(64).fill(null)
+  board[4] = 'K'
+  board[60] = 'k'
+  board[59] = 'q'
+  expect(timeWinner(board, 'w')).toBe('b')
+  expect(timeWinner(board, 'b')).toBe(null)
   const bare = { ...newRoom({ mode: 'local', me: host.id, host, guest, tc: 1 }), flagged: 'w' as const }
-  const kings = replay(['e2e4'])
-  expect(gameState(bare).winner).toBe('b')
-  void kings
+  expect(gameState(bare)).toMatchObject({ winner: 'b', reason: 'time' })
+  // A move cannot claim more time than its mover had.
+  const greedy = applyMsg(room, { v: 1, t: 'move', p: host.id, g: 0, n: 2, m: 'g1f3', c: 999_999 })
+  expect(clockState(greedy).w).toBe(60_000)
   // How a clock reads.
   expect(formatClock(300_000)).toBe('5:00')
   expect(formatClock(61_001)).toBe('1:02')
@@ -538,4 +546,30 @@ test('a timed game against the stand-in: the clock shows, my time runs out, I lo
   expect(await ui.find({ type: 'Text', text: /süre bitti/ })).toBeDefined()
   expect(played).toContain('sounds/packs/A/lose.wav')
   await ui.unmount()
+})
+
+test('the clock module draws its time, counts down while it runs and redraws only when the text changes', () => {
+  let state: number | undefined
+  let sets = 0
+  const timers: (() => void)[] = []
+  const surface = {
+    elements: { Box: 'Box', Text: 'Text' },
+    get state() { return state },
+    setState: (v: number) => { state = v; sets++ },
+    every: (_ms: number, fn: () => void) => { timers.push(fn) },
+  }
+  const draw = (props: { ms: number; running: boolean; since: number }) =>
+    JSON.stringify((Clock as unknown as (p: typeof props, s: typeof surface) => unknown)(props, surface))
+  expect(draw({ ms: 300_000, running: false, since: 0 })).toContain('5:00')
+  expect(timers.length).toBe(1)
+  sets = 0
+  // A still clock never asks to be drawn again.
+  for (let i = 0; i < 20; i++) timers[0]!()
+  expect(sets).toBe(0)
+  // A running one, started 3.2 s ago, shows the time left.
+  const since = Date.now() - 3200
+  expect(draw({ ms: 60_000, running: true, since })).toContain('0:57')
+  timers[0]!()
+  expect(sets).toBe(0)
+  expect(draw({ ms: 8_000, running: true, since: Date.now() })).toContain('#C0392B')
 })
