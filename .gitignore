@@ -2,3 +2,4 @@
 node_modules/
 *.log
 sound-queue.txt
+__pycache__/
