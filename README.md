@@ -30,6 +30,8 @@ claude plugin install sidechess --marketplace omergocmen/claude-sidechess
 - **Sürükle-bırak:** Taşı tut, imleçle birlikte gelir, bırak. İstersen tıkla-tıkla da oynarsın. Gidebileceği kareler noktayla gösterilir.
 - **Gerçek satranç sesleri:** Ahşap tahtada ahşap taşların gerçek kayıtları: hamle, taş alma, şah, rok, terfi, geçersiz hamle, oyun başı ve sonu. Hepsi ücretsiz ve Creative Commons 0.
 - **Elo puanı ve sıralama:** Puan, galibiyet/mağlubiyet/beraberlik ve takma ad saklanır; online maçlar ortak sıralamaya yazılır.
+- **Takma ad:** Lobideki "Adını değiştir" ya da Ayarlar → Hesap. 3–16 karakter: harf, rakam, `_ . -`.
+- **Hesabı taşı:** Ayarlar → Hesap → "Hesap kodunu kopyala". Başka bir bilgisayarda ya da Claude kurulumunda aynı yere yapıştırınca puanın, istatistiklerin ve sıralamadaki yerin seninle gelir; o kurulumdaki önceki hesap yedekte kalır ("Önceki hesaba dön"). Kod bir parola gibidir, kimseyle paylaşma.
 - **chess.com tarzı ekran:** Oyuncu çubukları, alınan taşlar ve malzeme farkı, numaralı hamle listesi, son hamle ve şah vurgusu.
 - **Temalar:** 6 tahta teması (Ahşap, Turnuva, Okyanus, Neon, Gece, Mermer), 3 taş stili, ses ve efekt ayarları.
 - **Tam kurallar:** Rok, geçerken alma, terfi, mat, pat, 50 hamle, üç tekrar, yetersiz taş; perft testleriyle doğrulandı.

@@ -1,6 +1,6 @@
 {
   "name": "sidechess",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Claude Sidechess (Claude Chess): Claude Code çalışırken yan panelde online satranç. Hızlı eşleşme, oda kodu, Elo, sürükle-bırak, gerçek ahşap taş sesleri.",
   "types": "./types/index.d.ts",
   "license": "MIT",

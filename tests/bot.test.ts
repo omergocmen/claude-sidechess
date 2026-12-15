@@ -33,9 +33,14 @@ test('the stand-in answers at a blitz pace, quicker in a 1-minute game', () => {
     for (let i = 0; i < 400; i++) sum += thinkTime(20 + (i % 20), 30, Math.random, tc)
     return sum / 400
   }
-  expect(avg(5)).toBeLessThan(2600)
-  expect(avg(5)).toBeGreaterThan(800)
+  // A person's pace, not a machine's: a few seconds in the middlegame.
+  expect(avg(5)).toBeGreaterThan(2500)
+  expect(avg(5)).toBeLessThan(5500)
   expect(avg(1)).toBeLessThan(avg(5))
   expect(avg(10)).toBeGreaterThan(avg(5))
-  expect(thinkTime(2, 20, () => 0.99, 5)).toBeLessThan(1300)
+  // The opening goes by in one to two and a half seconds.
+  expect(thinkTime(2, 20, () => 0.99, 5)).toBeLessThan(2600)
+  expect(thinkTime(2, 20, () => 0, 5)).toBeGreaterThan(700)
+  // A recapture comes quickly.
+  expect(thinkTime(30, 30, () => 0.99, 5, true)).toBeLessThan(1300)
 })

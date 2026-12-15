@@ -8,6 +8,7 @@ import { PIECE_SETS, SOUND_PACKS, THEMES, cleanSettings, inkOf } from './style.t
 import { type Sound, soundAsset, soundOfSan } from './sounds.ts'
 import { floatingPieceSvg, resultCardSvg, squareColor, squareSvg, tallSquareSvg } from './svgboard.ts'
 import { chooseMove, makeBotProfile, searchBudget, shouldResign, thinkTime } from './bot.ts'
+import { makeAccountCode, nickProblem, readAccountCode } from './account.ts'
 import {
   type Msg, type Room,
   LOBBY_TOPIC, TIME_CONTROLS, applyMsg, clockState, elo, fixRoom, formatClock, gameState, isCode, makeCode, makeId,
@@ -83,6 +84,64 @@ async function saveProfile($: $, change: (p: Profile) => Profile) {
   const p = change({ ...base, id: (await loadProfile($)).id })
   await update($, profileAtom, () => p)
   await storeProfile($, p)
+}
+
+// ---------- the account ----------
+
+async function setNick($: $, raw: string) {
+  const problem = nickProblem(raw)
+  if (problem) {
+    await setUi($, { error: problem })
+    return
+  }
+  const nick = raw.trim()
+  await saveProfile($, p => ({ ...p, nick }))
+  await setUi($, { error: '' })
+  $.ui.toast(`♟ Takma adın artık ${nick}.`)
+}
+
+async function accountCode($: $): Promise<string> {
+  const p = await loadProfile($)
+  const a = await auth($)
+  return makeAccountCode({ uid: a.uid, secret: a.secret, nick: p.nick, rating: p.rating, games: p.games, wins: p.wins, losses: p.losses, draws: p.draws })
+}
+
+/** A code was pasted: shown for a yes before anything changes. */
+async function askAccount($: $, raw: string) {
+  const a = readAccountCode(raw)
+  if (!a) {
+    await setUi($, { pendingCode: '', error: 'Bu bir hesap kodu değil ya da eksik kopyalanmış. Kodu "SC1-" ile başlayan tek satır olarak yapıştır.' })
+    return
+  }
+  if (a.uid === (await auth($)).uid) {
+    await setUi($, { pendingCode: '', error: 'Bu zaten şu anki hesabın.' })
+    return
+  }
+  await setUi($, { pendingCode: raw.replace(/\s+/g, ''), error: '' })
+}
+
+/** Becomes the pasted account; the one it replaces is kept to go back to. */
+async function useAccount($: $, code: string) {
+  const a = readAccountCode(code)
+  if (!a) return
+  const before = await loadProfile($)
+  const { id: _id, ...profile } = before
+  await $.store.set('accountBackup', { auth: await auth($), profile })
+  await $.store.set('auth', { uid: a.uid, secret: a.secret })
+  await saveProfile($, p => ({ ...p, nick: a.nick, rating: a.rating, games: a.games, wins: a.wins, losses: a.losses, draws: a.draws }))
+  await setUi($, { pendingCode: '', error: '', hasBackup: true, leaderMe: null, leaders: [], leadersState: 'idle' })
+  $.ui.toast(`♟ ${a.nick} hesabına geçildi.`)
+}
+
+async function restoreAccount($: $) {
+  const b = (await $.store.get('accountBackup')) as { auth?: { uid?: unknown; secret?: unknown }; profile?: Partial<Profile> } | undefined
+  if (!b?.auth || typeof b.auth.uid !== 'string' || typeof b.auth.secret !== 'string' || !b.profile || typeof b.profile.nick !== 'string') return
+  const prof = b.profile
+  await $.store.set('auth', { uid: b.auth.uid, secret: b.auth.secret })
+  await saveProfile($, p => ({ ...p, ...prof, id: p.id }))
+  await $.store.set('accountBackup', null)
+  await setUi($, { hasBackup: false, error: '', leaderMe: null, leaders: [], leadersState: 'idle' })
+  $.ui.toast(`♟ Önceki hesaba (${prof.nick}) dönüldü.`)
 }
 
 // ---------- settings and sound ----------
@@ -177,35 +236,6 @@ async function soundFor($: $, room: Room | null) {
   }
   if (now.plies > was.plies) {
     return sfx($, soundOfSan(gs.sans[gs.sans.length - 1] ?? ''))
-  }
-}
-
-// ---------- timing ----------
-
-// For one round of measuring in the real app: what the board's layer timed
-// (press, hold, drop until drawn), how long a message took to reach the
-// hooks, how long a drawing took. Written to perf.log in the mod's data.
-const perfLines: string[] = []
-let perfPath: string | null | undefined
-let perfFlushing = false
-
-async function perfNote($: $, line: string) {
-  perfLines.push(`${new Date().toISOString().slice(11, 23)} ${line}`)
-  if (perfLines.length > 3000) perfLines.splice(0, perfLines.length - 3000)
-  if (perfFlushing) return
-  perfFlushing = true
-  try {
-    if (perfPath === undefined) {
-      const env = await $.process.hookEnv()
-      perfPath = env.CLAUDE_PLUGIN_DATA ? `${env.CLAUDE_PLUGIN_DATA}/perf.log` : null
-    }
-    // A second's worth goes out at once.
-    await $.clock.sleep(1000)
-    if (perfPath) await $.fs.write(perfPath, perfLines.join('\n') + '\n')
-  } catch {
-    perfPath = null
-  } finally {
-    perfFlushing = false
   }
 }
 
@@ -629,7 +659,11 @@ function scheduleBot($: $) {
     botPending = true
     const token = ++botToken
     // A human's pace, quicker the shorter the game, and never past its clock.
-    let wait = thinkTime(room.moves.length, legalMoves(gs.pos).length, Math.random, room.tc || 5)
+    const legal = legalMoves(gs.pos)
+    // Taking back what was just taken, or the only move there is, goes fast.
+    const last = gs.last
+    const quick = legal.length === 1 || (!!last && !!room.moves.length && gs.sans[gs.sans.length - 1]?.includes('x') === true && legal.some(m => m.to === last.to && !!m.captured))
+    let wait = thinkTime(room.moves.length, legal.length, Math.random, room.tc || 5, quick)
     if (room.tc) wait = Math.min(wait, Math.max(150, (await timeLeft($, room, gs.pos.turn)) / 25))
     // A moment first, so the move just made is drawn and heard; then the
     // search, held to its budget; then the rest of the thinking time.
@@ -946,6 +980,7 @@ export const register: Register = on => {
     await update($, settingsAtom, () => cleanSettings(null))
     const stored = await $.store.get('settings')
     if (stored) await update($, settingsAtom, () => cleanSettings(stored))
+    if (await $.store.get('accountBackup')) await setUi($, { hasBackup: true })
     // A game the person left open in an earlier session is offered, not forced.
     const saved = (await $.store.get('room')) as { room: Room; savedAt: number } | null | undefined
     const live = await read($, roomAtom)
@@ -967,12 +1002,6 @@ export const register: Register = on => {
   // A square clicked on the cell board: its index in display order.
   on('ui.message', async ($, e, next) => {
     const data = e.data as { t?: unknown; i?: unknown } | null
-    const timed = e.data as { t?: unknown; perf?: unknown; at?: unknown } | null
-    if (e.requestId === PANE && e.element === 'board' && timed && typeof timed.at === 'number') {
-      const late = Date.now() - timed.at
-      const seen = Array.isArray(timed.perf) ? timed.perf.filter((x): x is string => typeof x === 'string').slice(0, 40) : []
-      void perfNote($, `msg ${String(timed.t)} ${late}${seen.length ? ' | ' + seen.join(' | ') : ''}`)
-    }
     const drag = e.data as { t?: unknown; i?: unknown; from?: unknown; x?: unknown; y?: unknown } | null
     if (e.requestId === PANE && e.element === 'board' && drag && drag.t === 'tap') {
       const room = await read($, roomAtom)
@@ -1022,10 +1051,7 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const began = Date.now()
-    const tree = await drawPane($, e)
-    if (e.surface === 'desktop') void perfNote($, `draw ${Date.now() - began}`)
-    return tree
+    return drawPane($, e)
   })
 }
 
@@ -1053,10 +1079,13 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
     const big = bodyColumns >= 2 + 8 * 6
 
     const header = (
-      <Box flexDirection="column" marginBottom={1}>
+      <Box flexDirection="row" marginBottom={1} gap={1} alignItems="center">
         <Text dimColor>
           {profile.nick} · puan {profile.rating} · {profile.wins}G {profile.losses}M {profile.draws}B
         </Text>
+        {!room && ui.view === 'lobby' ? (
+          <Button key="rename" plain onPress={() => setUi($, { view: 'settings', error: '' })}>Adını değiştir</Button>
+        ) : null}
       </Box>
     )
     const errorRow = ui.error ? <Text color="yellow">{ui.error}</Text> : null
@@ -1078,6 +1107,54 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
         <Box flexDirection="column" gap={1}>
           {header}
           <Text bold>Ayarlar</Text>
+          <Box key="account" flexDirection="column" gap={1}>
+            <Text bold>Hesap</Text>
+            <Input
+              key="nick"
+              label="Takma ad"
+              placeholder={profile.nick}
+              submitLabel="Kaydet"
+              onSubmit={v => setNick($, v)}
+            />
+            <Text dimColor>3–16 karakter: harf, rakam, _ . - (boşluksuz). Sıralamada ve rakiplerinde bu ad görünür.</Text>
+            {errorRow}
+            <Text dimColor>
+              Başka bir bilgisayara ya da Claude kurulumuna geçerken hesap kodunu kopyala, orada Ayarlar → Hesap'a yapıştır: puanın, istatistiklerin ve sıralamadaki yerin seninle gelir. Kod bir parola gibidir, kimseyle paylaşma.
+            </Text>
+            <Box flexDirection="row" gap={1}>
+              <Button
+                key="account-copy"
+                onPress={async ev => {
+                  await $.ui.copy({ text: await accountCode($), surface: ev.surface })
+                  $.ui.toast('♟ Hesap kodu kopyalandı. Kimseyle paylaşma.')
+                }}
+              >
+                Hesap kodunu kopyala
+              </Button>
+              {ui.hasBackup ? (
+                <Button key="account-back" onPress={() => restoreAccount($)}>Önceki hesaba dön</Button>
+              ) : null}
+            </Box>
+            <Input key="account-paste" placeholder="Hesap kodunu yapıştır (SC1-…)" submitLabel="Devam" onSubmit={v => askAccount($, v)} />
+            {(() => {
+              const pending = ui.pendingCode ? readAccountCode(ui.pendingCode) : null
+              if (!pending || !ui.pendingCode) return null
+              const code = ui.pendingCode
+              return (
+                <Box key="account-confirm" flexDirection="column" gap={1} borderStyle="round" paddingX={1}>
+                  <Text>
+                    <Text bold>{pending.nick}</Text>
+                    {` hesabına geçilecek: puan ${pending.rating}, ${pending.wins}G ${pending.losses}M ${pending.draws}B.`}
+                  </Text>
+                  <Text dimColor>{`Şu anki hesabın (${profile.nick}, ${profile.rating}) yedekte kalır; "Önceki hesaba dön" ile geri gelebilirsin.`}</Text>
+                  <Box flexDirection="row" gap={1}>
+                    <Button key="account-yes" variant="primary" onPress={() => useAccount($, code)}>Bu hesaba geç</Button>
+                    <Button key="account-no" onPress={() => setUi($, { pendingCode: '' })}>Vazgeç</Button>
+                  </Box>
+                </Box>
+              )
+            })()}
+          </Box>
           {Select ? (
             <Box flexDirection="column" gap={1}>
             <Select
@@ -1156,16 +1233,6 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
               {`Efektler: ${onOff(settings.anim)}`}
             </Button>
           </Box>
-          <Input
-            key="nick"
-            label="Takma ad"
-            value={profile.nick}
-            submitLabel="Kaydet"
-            onSubmit={v => {
-              const nick = v.replace(/[^\p{L}\p{N}_.\-]/gu, '').slice(0, 20)
-              return nick ? saveProfile($, p => ({ ...p, nick })) : undefined
-            }}
-          />
           <Button key="back" role="dismiss" onPress={() => setUi($, { view: 'lobby' })}>← Geri</Button>
         </Box>
       )
@@ -1281,6 +1348,11 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
     const myTurn = !gs.over && gs.pos.turn === side
     // A square's display index (top-left 0), as the board's layer counts.
     const dispOf = (sq: number) => ranks.indexOf(sq >> 3) * 8 + files.indexOf(sq & 7)
+    // Where my pieces stand, in display order, for the board's layer.
+    const own = ranks.map(r => files.map(f => {
+      const pc = gs.pos.board[r * 8 + f]
+      return pc && (pc === pc.toUpperCase() ? 'w' : 'b') === side ? '1' : '0'
+    }).join('')).join('')
 
     const cellOf = (sq: number) => {
       const light = ((sq >> 3) + (sq & 7)) % 2 === 1
@@ -1490,7 +1562,7 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
               </Box>
             ) : null}
             <Box position="absolute" top={0} left={0}>
-              <Client key="board" module="./overlay.tsx" width={8 * k} height={8 * m} props={{ interactive: myTurn, k, m, over: gs.over, sel: ui.selected >= 0 ? dispOf(ui.selected) : -1, hx: ui.hold?.x ?? -1, hy: ui.hold?.y ?? -1 }} />
+              <Client key="board" module="./overlay.tsx" width={8 * k} height={8 * m} props={{ interactive: myTurn, k, m, over: gs.over, sel: ui.selected >= 0 ? dispOf(ui.selected) : -1, holding: !!dragging, own }} />
             </Box>
           </Box>
         </Box>

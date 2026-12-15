@@ -98,6 +98,10 @@ export type Ui = {
   hold?: { from: number; over: number; x?: number; y?: number } | null
   /** The finished game ("code:game") whose result card was clicked away, to see the board. */
   cardHidden?: string
+  /** An account code pasted in the settings, waiting for a yes. */
+  pendingCode?: string
+  /** Whether an account replaced by a pasted code can be gone back to. */
+  hasBackup?: boolean
 }
 
 declare module 'claude-code' {

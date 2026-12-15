@@ -8,6 +8,8 @@ import { materialOf, replay } from '../hooks/chess.ts'
 import { moveLines } from '../hooks/movelist.ts'
 import { applyMsg, clockState, formatClock, gameState, newRoom, openSeeks, parseMsg, timeWinner } from '../hooks/room.ts'
 import Clock from '../hooks/clock.tsx'
+import Overlay from '../hooks/overlay.tsx'
+import { makeAccountCode } from '../hooks/account.ts'
 
 const PANE = {
   plugin: 'sidechess',
@@ -586,4 +588,96 @@ test('the clock module draws its time, counts down while it runs and redraws onl
   timers[0]!()
   expect(sets).toBe(0)
   expect(draw({ ms: 8_000, running: true, since: Date.now() })).toContain('#C0392B')
+})
+
+test('the nick is changed from the lobby, and an account moves to another computer by its code', async ($, on) => {
+  const { clock } = world(on)
+  const copied: string[] = []
+  on('ui.copy', (_, e) => {
+    copied.push(String((e as { text?: unknown }).text ?? ''))
+    return { value: { copied: true } }
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  // The lobby says where the name is changed.
+  await ui.press({ key: 'rename' })
+  await clock.settle()
+  expect(await ui.find({ type: 'Text', text: /^Hesap$/ })).toBeDefined()
+  // A name the leaderboard would refuse is refused here, with the reason.
+  await ui.input({ key: 'nick', text: 'iki kelime' })
+  await clock.settle()
+  expect(await ui.find({ type: 'Text', text: /boşluk/ })).toBeDefined()
+  await ui.input({ key: 'nick', text: 'Ömer.G' })
+  await clock.settle()
+  expect(await ui.find({ type: 'Text', text: /^Ömer\.G · puan 1200/ })).toBeDefined()
+
+  // The account code: copied, and it reads back as this account.
+  await ui.press({ key: 'account-copy' })
+  await clock.settle()
+  expect(copied[0]).toMatch(/^SC1-/)
+
+  // Another computer's account is pasted: nothing changes before the yes.
+  const other = makeAccountCode({ uid: 'zzzz1111yyyy2222xxxx3333', secret: 'k9j8h7g6f5d4s3a2p1o0i9u8', nick: 'evdeki_omer', rating: 1450, games: 80, wins: 50, losses: 25, draws: 5 })
+  await ui.input({ key: 'account-paste', text: 'yanlış bir şey' })
+  await clock.settle()
+  expect(await ui.find({ type: 'Text', text: /hesap kodu değil/ })).toBeDefined()
+  await ui.input({ key: 'account-paste', text: other })
+  await clock.settle()
+  expect(await ui.find({ type: 'Text', text: /^Ömer\.G · puan 1200/ })).toBeDefined()
+  expect(await ui.find({ key: 'account-yes' })).toBeDefined()
+  await ui.press({ key: 'account-yes' })
+  await clock.settle()
+  expect(await ui.find({ type: 'Text', text: /^evdeki_omer · puan 1450 · 50G 25M 5B/ })).toBeDefined()
+  // Its code is now the one copied: the same id, so the same leaderboard row.
+  await ui.press({ key: 'account-copy' })
+  await clock.settle()
+  expect(copied[1]).toBe(other)
+  // The account it replaced can be gone back to.
+  await ui.press({ key: 'account-back' })
+  await clock.settle()
+  expect(await ui.find({ type: 'Text', text: /^Ömer\.G · puan 1200/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('the board layer answers the hand at once: pressed, beneath, landed', () => {
+  let state: unknown
+  let listener: ((ev: Record<string, unknown>) => void) | null = null
+  const posts: unknown[] = []
+  const surface = {
+    elements: { Box: 'Box' },
+    columns: 80,
+    rows: 40,
+    get state() { return state },
+    setState: (v: unknown) => { state = v },
+    onPointer: (fn: (ev: Record<string, unknown>) => void) => { listener = fn; return () => undefined },
+    post: (d: unknown) => { posts.push(d) },
+  }
+  // A white piece on display square 52 (e2 for white), the rest empty.
+  const own = '0'.repeat(52) + '1' + '0'.repeat(11)
+  const draw = (props: Record<string, unknown>) =>
+    JSON.stringify((Overlay as unknown as (p: unknown, s: unknown) => unknown)({ interactive: true, k: 10, m: 5, sel: -1, holding: false, own, ...props }, surface))
+  const at = (i: number) => ({ x: (i % 8) * 10 + 5, y: Math.floor(i / 8) * 5 + 2 })
+  draw({})
+  // Pressed: the square is marked in this very drawing, before the board answers.
+  listener!({ type: 'down', button: 'left', ...at(52) })
+  let tree = draw({})
+  expect(tree).toContain('rgba(255, 214, 0, 0.34)')
+  expect(posts.at(-1)).toMatchObject({ t: 'down', i: 52 })
+  // The board has drawn the selection: the layer's own mark goes.
+  expect(draw({ sel: 52, holding: true })).not.toContain('rgba(255, 214, 0, 0.34)')
+  // Held over another square: that square is lit.
+  listener!({ type: 'move', ...at(36) })
+  tree = draw({ sel: 52, holding: true })
+  expect(tree).toContain('rgba(255, 255, 255, 0.26)')
+  // Dropped: both squares marked at once, until the board has the move.
+  listener!({ type: 'up', ...at(36) })
+  tree = draw({ sel: 52, holding: true })
+  expect(tree.split('rgba(255, 214, 0, 0.30)').length - 1).toBe(2)
+  expect(posts.at(-1)).toMatchObject({ t: 'up', i: 36, from: 52 })
+  expect(draw({ sel: -1, holding: false, interactive: false })).not.toContain('rgba(255, 214, 0')
+  // A press on a square with no piece of mine, after one was selected: the
+  // second click of a click-click move, marked at once too.
+  draw({ sel: 52 })
+  listener!({ type: 'down', button: 'left', ...at(44) })
+  expect(draw({ sel: 52 }).split('rgba(255, 214, 0, 0.30)').length - 1).toBe(2)
 })

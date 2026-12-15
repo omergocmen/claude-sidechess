@@ -234,12 +234,20 @@ export function chooseMove(pos: Position, profile: BotProfile, rand: () => numbe
 }
 
 /** How long a human might think over a move in a game of `tc` minutes, in
- * ms: quick in the opening, now and then a long think, quicker the shorter
- * the game. The search's own time is inside it. */
-export function thinkTime(ply: number, legalCount: number, rand: () => number = Math.random, tc = 5): number {
-  const pace = tc === 1 ? 0.45 : tc === 10 ? 1.5 : 1
-  let ms = ply < 10 ? 250 + rand() * 550 : 350 + Math.min(legalCount, 40) * 12 + rand() * 900
-  if (ply >= 10 && rand() < 0.08) ms *= 2.2
+ * ms. A person does not answer every move in a second: the opening goes by
+ * in one to two and a half, the middlegame takes a few seconds more the more
+ * there is to choose from, and now and then a long think. Only `quick`
+ * moves (taking back what was just taken, or the one legal move) come fast.
+ * Shorter games, quicker; the search's own time is inside it. */
+export function thinkTime(ply: number, legalCount: number, rand: () => number = Math.random, tc = 5, quick = false): number {
+  const pace = tc === 1 ? 0.35 : tc === 10 ? 1.5 : 1
+  let ms: number
+  if (quick) ms = 400 + rand() * 800
+  else if (ply < 10) ms = 800 + rand() * 1700
+  else {
+    ms = 1200 + Math.min(legalCount, 40) * 25 + rand() * 3000
+    if (rand() < 0.08) ms = 7000 + rand() * 5000
+  }
   return Math.round(ms * pace)
 }
 
