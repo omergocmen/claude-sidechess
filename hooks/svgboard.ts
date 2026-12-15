@@ -388,8 +388,12 @@ const floating = new Map<string, string>()
 /** The piece under the pointer while it is dragged, as chess.com draws it:
  * a little larger, on nothing, with a deeper shadow. As tall as a square
  * picture (100 by 160), the piece in the middle, so it centres the same way. */
-export function floatingPieceSvg(piece: string, style: TallSquareArt['style'], letter: string): string {
-  const key = `${piece}|${style}|${letter}`
+export function floatingPieceSvg(piece: string, style: TallSquareArt['style'], letter: string, dx = 0, dy = 0): string {
+  // dx, dy: how far the piece sits off the picture's middle, in its units (a
+  // square is 100 wide): what the cell grid cannot place, the picture does.
+  const ox = Math.round(dx)
+  const oy = Math.round(dy)
+  const key = `${piece}|${style}|${letter}|${ox}|${oy}`
   const have = floating.get(key)
   if (have !== undefined) return have
   const art =
@@ -398,8 +402,9 @@ export function floatingPieceSvg(piece: string, style: TallSquareArt['style'], l
       : pieceMarkup(piece, 'float', style === 'flat')
   const made =
     `<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1600" viewBox="0 0 100 160">` +
-    `<ellipse cx="50" cy="${80 + 42}" rx="30" ry="7" fill="#000" opacity="0.22"/>` +
-    `<g transform="translate(0 30)"><g transform="translate(50 52) scale(1.02) translate(-50 -54)">${art}</g></g></svg>`
+    `<g transform="translate(${ox} ${oy})"><ellipse cx="50" cy="${80 + 42}" rx="30" ry="7" fill="#000" opacity="0.22"/>` +
+    `<g transform="translate(0 30)"><g transform="translate(50 52) scale(1.02) translate(-50 -54)">${art}</g></g></g></svg>`
+  if (floating.size > 2000) floating.clear()
   floating.set(key, made)
   return made
 }

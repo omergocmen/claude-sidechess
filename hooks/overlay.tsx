@@ -49,12 +49,13 @@ const Overlay: ClientModule<OverlayProps, Drag | null> = (p, surface) => {
       surface.setState({ from: i, over: i, x, y })
       return
     }
-    // The held piece follows the pointer: say where it is whenever it reaches
-    // another cell (the board draws it on whole cells), or another square.
+    // The held piece follows the pointer: say where it is whenever it has
+    // gone a quarter of a cell, or onto another square.
     if (ev.type === 'move' && drag) {
       const i = squareAt(ev)
       const { x, y } = at(ev)
-      const cell = (v: number, n: number) => Math.round(v * 8 * n)
+      // The board places the piece to a quarter of a cell.
+      const cell = (v: number, n: number) => Math.round(v * 8 * n * 4)
       if (i !== drag.over || cell(x, k) !== cell(drag.x, k) || cell(y, m) !== cell(drag.y, m)) {
         surface.post({ t: 'over', i, from: drag.from, x: round(x), y: round(y), ts: Date.now() })
         surface.setState({ from: drag.from, over: i, x, y })

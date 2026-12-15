@@ -55,6 +55,7 @@ async function loadProfile($: $): Promise<Profile> {
     ...(stored && typeof stored.nick === 'string' ? stored : {}),
     id: makeId(),
   }
+  perf(null, 'write', { l: 58 })
   await update($, profileAtom, () => p)
   await storeProfile($, p)
   return p
@@ -70,6 +71,7 @@ async function saveProfile($: $, change: (p: Profile) => Profile) {
   const stored = (await $.store.get('profile')) as Partial<Profile> | undefined
   const base = { ...(await loadProfile($)), ...(stored && typeof stored.rating === 'number' ? stored : {}) }
   const p = change({ ...base, id: (await loadProfile($)).id })
+  perf(null, 'write', { l: 73 })
   await update($, profileAtom, () => p)
   await storeProfile($, p)
 }
@@ -79,6 +81,7 @@ async function saveProfile($: $, change: (p: Profile) => Profile) {
 const nextOf = <T,>(all: T[], now: T): T => all[(all.indexOf(now) + 1) % all.length] ?? now
 
 async function saveSettings($: $, change: Partial<Settings>) {
+  perf(null, 'write', { l: 82 })
   const next = await update($, settingsAtom, s => cleanSettings({ ...s, ...change }))
   await $.store.set('settings', next)
 }
@@ -127,13 +130,17 @@ async function startPlayer($: $) {
 // the plugin's own data folder, written at most once a second.
 const perfLines: string[] = []
 let perfPath: string | null | undefined
-let perfWritten = 0
-async function perf($: $, what: string, data: Record<string, unknown>) {
+function perf(_: unknown, what: string, data: Record<string, unknown>) {
   perfLines.push(`${new Date().toISOString().slice(11, 23)} ${what} ${JSON.stringify(data)}`)
   if (perfLines.length > 400) perfLines.splice(0, perfLines.length - 400)
-  const now = Date.now()
-  if (now - perfWritten < 1000) return
-  perfWritten = now
+  perfDirty = true
+}
+let perfDirty = false
+/** Writes the timings, from a timer: a drawing that touches a file may be
+ * drawn again for it. */
+async function flushPerf($: $) {
+  if (!perfDirty) return
+  perfDirty = false
   try {
     if (perfPath === undefined) {
       const env = await $.process.hookEnv()
@@ -249,6 +256,7 @@ async function reportResult($: $, room: Room, result: 'win' | 'loss' | 'draw') {
 let saving: Promise<unknown> = Promise.resolve()
 
 async function setRoom($: $, room: Room | null) {
+  perf(null, 'write', { l: 256 })
   await update($, roomAtom, () => room)
   const savedAt = await $.clock.now()
   saving = saving.then(() => $.store.set('room', room ? { room, savedAt } : null)).catch(() => undefined)
@@ -259,6 +267,7 @@ async function setRoom($: $, room: Room | null) {
 async function setUi($: $, change: Partial<Ui>) {
   const now = await read($, uiAtom)
   if ((Object.keys(change) as (keyof Ui)[]).every(k => sameValue(now[k], change[k]))) return now
+  perf(null, 'write', { l: 266 })
   return update($, uiAtom, u => ({ ...u, ...change }))
 }
 
@@ -330,6 +339,7 @@ async function tick($: $): Promise<number> {
   }
   // Applied to the value as it stands now, so a move made during the poll stays.
   let start: Msg | null = null
+  perf(null, 'write', { l: 337 })
   const next = await update($, roomAtom, r => {
     if (!r || r.code !== room.code || r.mode !== 'online') return r
     let x = r
@@ -406,6 +416,7 @@ async function tick($: $): Promise<number> {
       const parsed: unknown = JSON.parse(body)
       if (!(await publish($, topicOf(next.code), parsed as object, 1))) left.push(body)
     }
+    perf(null, 'write', { l: 413 })
     await update($, roomAtom, r => (r && r.code === next.code ? { ...r, outbox: left } : r))
     await setUi($, { error: left.length ? 'Hamle gönderilemedi, tekrar deneniyor…' : '' })
   }
@@ -432,6 +443,7 @@ async function afterChange($: $) {
   const opp = opponent(room)
   let claimed = false
   if (gs.over && !room.rated && opp && side) {
+    perf(null, 'write', { l: 439 })
     await update($, roomAtom, r => {
       claimed = false
       if (!r || r.rated || r.game !== room.game || r.code !== room.code) return r
@@ -606,6 +618,7 @@ async function sendMove($: $, uci: string) {
   await afterChange($)
   if (room.mode === 'online') {
     if (!(await publish($, topicOf(room.code), msg))) {
+      perf(null, 'write', { l: 613 })
       await update($, roomAtom, r => (r && r.code === room.code ? { ...r, outbox: [...(r.outbox ?? []), JSON.stringify(msg)] } : r))
       await setUi($, { error: 'Hamle gönderilemedi, tekrar deneniyor…' })
     }
@@ -757,10 +770,13 @@ const REASON: Record<string, string> = {
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({ name: 'chess', description: 'Claude Chess: yan panelde online satranç aç' })
+    $.clock.every(2000, () => void flushPerf($))
     await startPlayer($)
     await loadProfile($)
+    perf(null, 'write', { l: 767 })
     await update($, settingsAtom, () => cleanSettings(null))
     const stored = await $.store.get('settings')
+    perf(null, 'write', { l: 769 })
     if (stored) await update($, settingsAtom, () => cleanSettings(stored))
     // A game the person left open in an earlier session is offered, not forced.
     const saved = (await $.store.get('room')) as { room: Room; savedAt: number } | null | undefined
@@ -1188,7 +1204,18 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
       // The dragged piece's box, a little larger than a square; a Pane places
       // Boxes on whole cells, so it moves a cell at a time.
       const liftW = Math.round(k * 1.2)
-      const liftH = Math.max(m + 1, Math.round(m * 1.2))
+      const liftH = Math.max(m + 1, Math.round(m * 1.2)) + 1
+      // The pointer in cells; the box goes to the nearest whole cell and the
+      // picture moves the piece the rest of the way, so it sits under the
+      // pointer. A row is about 2.6 columns tall; the picture is as wide as the
+      // box, 100 units for liftW columns.
+      const px = (dragging?.x ?? 0) * 8 * k
+      const py = (dragging?.y ?? 0) * 8 * m
+      const liftLeft = Math.round(px - liftW / 2)
+      const liftTop = Math.round(py - liftH / 2)
+      const quarter = (v: number) => Math.round(v * 4) / 4
+      const liftDx = (quarter(px - (liftLeft + liftW / 2)) * 100) / liftW
+      const liftDy = (quarter(py - (liftTop + liftH / 2)) * 2.6 * 100) / liftW
       const rows = ranks.map((r, row) => (
         <Box key={`r${r}`} flexDirection="row" height={m}>
           {files.map((f, col) => {
@@ -1233,8 +1260,8 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
               <Box
                 key="dragged"
                 position="absolute"
-                left={Math.round((dragging.x ?? 0) * 8 * k - liftW / 2)}
-                top={Math.round((dragging.y ?? 0) * 8 * m - liftH / 2)}
+                left={liftLeft}
+                top={liftTop}
                 width={liftW}
                 height={liftH}
                 overflow="hidden"
@@ -1242,7 +1269,7 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
                 justifyContent="center"
               >
                 <Box flexShrink={0}>
-                  <Svg key="dragged-art" source={floatingPieceSvg(draggedPiece, pieceStyle, pieceSet.glyph(draggedPiece))} alt="" />
+                  <Svg key="dragged-art" source={floatingPieceSvg(draggedPiece, pieceStyle, pieceSet.glyph(draggedPiece), liftDx, liftDy)} alt="" />
                 </Box>
               </Box>
             ) : null}
