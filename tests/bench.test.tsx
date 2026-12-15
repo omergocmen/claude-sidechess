@@ -16,6 +16,7 @@ const MOVES = ['e2e4', 'e7e5', 'g1f3', 'b8c6', 'f1b5', 'a7a6', 'b5a4', 'g8f6', '
 function world(on: On) {
   const clock = mock.clock(on, { now: 1_800_000_000_000 })
   mock.store(on, {
+    settings: { lang: 'tr' },
     room: {
       savedAt: 1_800_000_000_000 - 60_000,
       room: {

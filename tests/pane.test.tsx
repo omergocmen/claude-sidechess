@@ -60,7 +60,9 @@ async function drag(ui: Mounted, from: string, to: string, asWhite: boolean) {
 
 function world(on: On, stored?: Record<string, unknown>) {
   const clock = mock.clock(on, { now: 1_800_000_000_000 })
-  mock.store(on, stored)
+  // These tests read the Turkish screens; English, the default, has its own.
+  const seeded = (stored ?? {}) as Record<string, unknown>
+  mock.store(on, { ...seeded, settings: { lang: 'tr', ...((seeded.settings as object | undefined) ?? {}) } })
   const sent: Sent[] = []
   on('command.register', () => ({ value: { command: 'chess' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
@@ -183,7 +185,7 @@ test('quick match finds a waiting human, joins, and plays over the relay', async
   const clock = mock.clock(on, { now: 1_800_000_000_000 })
   // The waiting player is this person's other session on the same machine:
   // the shared store even holds its id. This session must not reuse it.
-  mock.store(on, { profile: { id: 'opp000000001', nick: 'omer', rating: 1300, games: 3, wins: 2, losses: 1, draws: 0 } })
+  mock.store(on, { settings: { lang: 'tr' }, profile: { id: 'opp000000001', nick: 'omer', rating: 1300, games: 3, wins: 2, losses: 1, draws: 0 } })
   on('command.register', () => ({ value: { command: 'chess' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -351,7 +353,7 @@ test('the sound pack setting: A by default, only known packs kept', () => {
   expect(cleanSettings({ pack: 'toString' }).pack).toBe('A')
   expect(cleanSettings({ theme: 'constructor' }).theme).toBe('ahsap')
   // Settings stored by the version before keep everything else.
-  expect(cleanSettings({ theme: 'neon', pieces: 'harf', sound: false, anim: true })).toEqual({ theme: 'neon', pieces: 'harf', sound: false, pack: 'A', anim: true, tc: 5, lang: 'tr' })
+  expect(cleanSettings({ theme: 'neon', pieces: 'harf', sound: false, anim: true })).toEqual({ theme: 'neon', pieces: 'harf', sound: false, pack: 'A', anim: true, tc: 5, lang: 'en' })
 })
 
 test('the pack is chosen in the settings on every surface and heard at once', async ($, on) => {
@@ -752,5 +754,26 @@ test('in English, every screen speaks English: lobby, settings, account, leaderb
   await ui.press({ key: 'lang-tr' })
   await clock.settle()
   expect(await ui.find({ type: 'Text', text: /^Ayarlar$/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a new player meets the mod in English', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_800_000_000_000 })
+  mock.store(on, {})
+  on('command.register', () => ({ value: { command: 'chess' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('ui.toast', () => ({ value: undefined }))
+  on('ui.status', () => ({ value: undefined }))
+  on('audio.play', () => ({ value: undefined }))
+  on('http.fetch', () => ({ value: { status: 200, ok: true, headers: {}, text: '' } }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await clock.settle()
+  expect(await ui.find({ type: 'Text', text: /closest-rated/ })).toBeDefined()
+  // The lobby offers Turkish in one press.
+  await ui.press({ key: 'lang' })
+  await clock.settle()
+  expect(await ui.find({ type: 'Text', text: /dakikalık/ })).toBeDefined()
   await ui.unmount()
 })

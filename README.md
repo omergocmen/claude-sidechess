@@ -1,6 +1,6 @@
 # Claude Sidechess ♟ Claude Code için satranç eklentisi
 
-*[English below](#english) · Uygulama Türkçe ve İngilizce konuşur.*
+*[English below](#english) · Uygulama İngilizce ve Türkçe konuşur; varsayılan dil İngilizce.*
 
 **Claude kod yazarken sen satranç oyna.** Claude Sidechess (Claude Chess), [Claude Code](https://claude.com/claude-code) için bir eklenti (mod): `/chess` yazınca sohbetin yanında bir panel açılır ve gerçek rakiplere karşı online satranç oynarsın. Claude bir görevi bitirene kadar beklemek yerine bir oyun at.
 
@@ -37,7 +37,7 @@ claude plugin install sidechess --marketplace omergocmen/claude-sidechess
 - **chess.com tarzı ekran:** Oyuncu çubukları, alınan taşlar ve malzeme farkı, numaralı hamle listesi, son hamle ve şah vurgusu.
 - **Temalar:** 6 tahta teması (Ahşap, Turnuva, Okyanus, Neon, Gece, Mermer), 3 taş stili, ses ve efekt ayarları.
 - **Tam kurallar:** Rok, geçerken alma, terfi, mat, pat, 50 hamle, üç tekrar, yetersiz taş; perft testleriyle doğrulandı.
-- **Türkçe ve İngilizce:** Lobideki "English" düğmesi ya da Ayarlar → Dil / Language.
+- **İngilizce ve Türkçe:** Uygulama İngilizce açılır; Türkçe için lobideki "Türkçe" düğmesine bas ya da Ayarlar → Dil / Language. Seçim saklanır.
 - **Her yerde:** Claude Code masaüstü uygulaması, terminal, VS Code ve mobil.
 
 ## Nasıl çalışır, gizlilik
@@ -67,7 +67,7 @@ claude plugin test .
 
 **Claude Sidechess** (Claude Chess) is a free, open-source chess plugin for **Claude Code**. Type `/chess` and a side pane opens next to the chat, so you can play **online multiplayer chess while Claude is coding**. Instead of waiting for Claude to finish a task, play a game.
 
-The app speaks **English and Turkish**: press **English** in the lobby (or Settings → Dil / Language) and every screen, message and result card switches to English. The choice is kept for every session.
+The app speaks **English and Turkish**. It starts in English; press **Türkçe** in the lobby (or Settings → Dil / Language) and every screen, message and result card switches to Turkish. The choice is kept for every session.
 
 ### Install
 

@@ -70,7 +70,7 @@ export const SOUND_PACKS: Record<Settings['pack'], { name: string }> = {
   eski: { name: 'Eski' },
 }
 
-export const SETTINGS0: Settings = { theme: 'ahsap', pieces: 'dolu', sound: true, pack: 'A', anim: true, tc: 5, lang: 'tr' }
+export const SETTINGS0: Settings = { theme: 'ahsap', pieces: 'dolu', sound: true, pack: 'A', anim: true, tc: 5, lang: 'en' }
 
 // Own keys only: 'toString' is "in" every object.
 const known = <T extends object>(table: T, key: unknown): key is keyof T => typeof key === 'string' && Object.hasOwn(table, key)

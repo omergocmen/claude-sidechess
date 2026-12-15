@@ -1,7 +1,9 @@
 import { expect, test } from 'claude-code/testing'
+import { setLang } from '../hooks/i18n.ts'
 import { fitNick, makeAccountCode, nickProblem, readAccountCode } from '../hooks/account.ts'
 
 test('nicks follow the leaderboard rule: 3 to 16 letters, digits, _ . -', () => {
+  setLang('tr')
   expect(nickProblem('Ayşe_ş.G')).toBe(null)
   expect(nickProblem('  selin-06 ')).toBe(null)
   expect(nickProblem('ab')).toContain('en az 3')

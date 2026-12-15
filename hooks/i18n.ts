@@ -6,7 +6,7 @@
 
 export type Lang = 'tr' | 'en'
 
-let lang: Lang = 'tr'
+let lang: Lang = 'en'
 
 export const setLang = (next: Lang) => {
   lang = next
