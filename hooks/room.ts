@@ -8,16 +8,24 @@ import type { Player, Room } from '../types'
 export type { Mode, Player, Room } from '../types'
 
 export type Msg =
-  | { v: 1; t: 'open'; p: string; nick: string; r: number }
+  | { v: 1; t: 'open'; p: string; nick: string; r: number; tc?: number }
   | { v: 1; t: 'join'; p: string; nick: string; r: number }
   | { v: 1; t: 'start'; p: string; guest: Player }
-  | { v: 1; t: 'move'; p: string; g: number; n: number; m: string }
+  /** `c`: the time the mover has left after this move, in ms (timed games). */
+  | { v: 1; t: 'move'; p: string; g: number; n: number; m: string; c?: number }
+  /** Side `s` ran out of time with `n` moves on the board; `p` saw it. */
+  | { v: 1; t: 'flag'; p: string; g: number; n: number; s: Side }
   | { v: 1; t: 'resign'; p: string; g: number }
   | { v: 1; t: 'rematch'; p: string; g: number }
   | { v: 1; t: 'leave'; p: string }
 
-export const LOBBY_TOPIC = 'claudechess-lobby-v1'
-export const topicOf = (code: string) => `claudechess-room-${code.toLowerCase()}`
+// v2: games have clocks. An older version, which plays untimed, never meets one.
+export const LOBBY_TOPIC = 'claudechess-lobby-v2'
+export const topicOf = (code: string) => `claudechess-room2-${code.toLowerCase()}`
+
+/** The time controls offered, minutes per player. */
+export const TIME_CONTROLS = [1, 5, 10] as const
+export const cleanTc = (x: unknown): number => (x === 1 || x === 5 || x === 10 ? x : 0)
 
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
 export function makeCode(rand: () => number = Math.random): string {
@@ -53,16 +61,23 @@ export function parseMsg(body: string): Msg | null {
   const p = o.p
   switch (o.t) {
     case 'open':
+      return { v: 1, t: 'open', p, nick: cleanNick(o.nick), r: cleanRating(o.r), tc: cleanTc(o.tc) }
     case 'join':
-      return { v: 1, t: o.t, p, nick: cleanNick(o.nick), r: cleanRating(o.r) }
+      return { v: 1, t: 'join', p, nick: cleanNick(o.nick), r: cleanRating(o.r) }
     case 'start': {
       const g = o.guest as Record<string, unknown> | undefined
       if (!g || !str(g.id, 24)) return null
       return { v: 1, t: 'start', p, guest: { id: g.id, nick: cleanNick(g.nick), r: cleanRating(g.r) } }
     }
-    case 'move':
+    case 'move': {
       if (!num(o.g) || !num(o.n) || !str(o.m, 5)) return null
-      return { v: 1, t: 'move', p, g: o.g, n: o.n, m: o.m }
+      const msg: Msg = { v: 1, t: 'move', p, g: o.g, n: o.n, m: o.m }
+      if (num(o.c)) msg.c = Math.max(0, Math.min(3_600_000, Math.round(o.c)))
+      return msg
+    }
+    case 'flag':
+      if (!num(o.g) || !num(o.n) || (o.s !== 'w' && o.s !== 'b')) return null
+      return { v: 1, t: 'flag', p, g: o.g, n: o.n, s: o.s }
     case 'resign':
     case 'rematch':
       if (!num(o.g)) return null
@@ -78,9 +93,53 @@ export function newRoom(init: Partial<Room> & Pick<Room, 'mode' | 'me'>): Room {
   return {
     code: '', cursor: 'all', host: null, guest: null, game: 0, flip: 0, moves: [],
     resigned: null, votes: [], rated: false, seekUntil: 0, isPublic: false, bot: null,
-    left: false, note: '',
+    left: false, note: '', tc: 0, clock: [], turnAt: 0, flagged: null, sync: 0,
     ...init,
   }
+}
+
+/** m:ss, and under 20 s the tenths too (0:09.4), as chess.com shows it. */
+export function formatClock(ms: number): string {
+  const t = Math.max(0, ms)
+  if (t < 20_000) {
+    const tenths = Math.floor(t / 100)
+    return `0:${String(Math.floor(tenths / 10)).padStart(2, '0')}.${tenths % 10}`
+  }
+  const s = Math.ceil(t / 1000)
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+}
+
+/** A room as an older version stored it, with what it lacks filled in. */
+export function fixRoom(room: Room): Room {
+  return {
+    ...room,
+    tc: cleanTc(room.tc),
+    clock: Array.isArray(room.clock) ? room.clock.slice(0, room.moves.length) : [],
+    turnAt: typeof room.turnAt === 'number' ? room.turnAt : 0,
+    flagged: room.flagged === 'w' || room.flagged === 'b' ? room.flagged : null,
+    sync: typeof room.sync === 'number' ? room.sync : room.moves.length,
+  }
+}
+
+/** Who made move `i` (every game starts from the usual position). */
+export const moverOf = (i: number): Side => (i % 2 === 0 ? 'w' : 'b')
+
+/** The clocks: what each side had left when the current turn began, and
+ * which one is running (none before each side has made a move, as on
+ * lichess, none once the game is over or untimed). Live time is `w` or `b`
+ * less what has passed since `since`; the drawing never reads the time. */
+export function clockState(room: Room): { w: number; b: number; running: Side | null; since: number; tc: number } {
+  const tc = cleanTc(room.tc)
+  const base = tc * 60_000
+  const left = { w: base, b: base }
+  const clock = room.clock ?? []
+  for (let i = 0; i < room.moves.length; i++) {
+    const c = clock[i]
+    if (typeof c === 'number') left[moverOf(i)] = c
+  }
+  const over = gameState(room).over
+  const running = tc > 0 && !over && room.moves.length >= 2 ? moverOf(room.moves.length) : null
+  return { w: left.w, b: left.b, running, since: room.turnAt ?? 0, tc }
 }
 
 /** Who plays white this game. */
@@ -111,10 +170,16 @@ export type GameState = ReturnType<typeof gameState>
 
 export function gameState(room: Room) {
   const r = replay(room.moves)
-  const over = r.outcome.over || room.resigned !== null || room.left
+  const over = r.outcome.over || room.resigned !== null || room.left || !!room.flagged
   let winner: Side | null = null
   let reason = ''
-  if (room.resigned) {
+  if (room.flagged) {
+    // Out of time loses, unless the other side has only its king left.
+    const other: Side = room.flagged === 'w' ? 'b' : 'w'
+    const theirs = r.pos.board.filter(p => p && (p === p.toUpperCase() ? 'w' : 'b') === other && p.toLowerCase() !== 'k')
+    winner = theirs.length ? other : null
+    reason = 'time'
+  } else if (room.resigned) {
     winner = room.resigned === 'w' ? 'b' : 'w'
     reason = 'resign'
   } else if (r.outcome.over) {
@@ -133,19 +198,42 @@ export function applyMsg(room: Room, msg: Msg): Room {
   switch (msg.t) {
     case 'open':
       if (room.host) return room
-      return { ...room, host: { id: msg.p, nick: msg.nick, r: msg.r } }
+      return { ...room, host: { id: msg.p, nick: msg.nick, r: msg.r }, tc: cleanTc(msg.tc) }
     case 'start':
       if (!room.host || room.guest || msg.p !== room.host.id || msg.guest.id === room.host.id) return room
       return { ...room, guest: msg.guest }
     case 'join':
       return room
     case 'move': {
+      // My own move, given back by the relay: everything before it is settled.
+      if (msg.g === room.game && msg.p === room.me && msg.n < room.moves.length && room.moves[msg.n] === msg.m) {
+        const sync = Math.max(room.sync ?? 0, msg.n + 1)
+        return sync === room.sync ? room : { ...room, sync }
+      }
       if (msg.g !== room.game || msg.n !== room.moves.length) return room
       const gs = gameState(room)
       if (gs.over) return room
       if (room.mode !== 'local' && sideOfPlayer(room, msg.p) !== gs.pos.turn) return room
       if (!findMove(gs.pos, msg.m)) return room
-      return { ...room, moves: [...room.moves, msg.m] }
+      const was = clockState(room)
+      const mover = moverOf(room.moves.length)
+      const c = typeof msg.c === 'number' ? msg.c : was[mover]
+      const clock = [...(room.clock ?? []).slice(0, room.moves.length), c]
+      while (clock.length < room.moves.length + 1) clock.unshift(was.tc * 60_000)
+      const mine = msg.p === room.me
+      return { ...room, moves: [...room.moves, msg.m], clock, sync: mine ? (room.sync ?? 0) : room.moves.length + 1 }
+    }
+    case 'flag': {
+      if (msg.g !== room.game || !room.tc || !sideOfPlayer(room, msg.p)) return room
+      if (gameState(room).over) return room
+      if (msg.n === room.moves.length && moverOf(room.moves.length) === msg.s) return { ...room, flagged: msg.s }
+      // My last move had not reached the relay when the flag did: the flag
+      // came first there, so it stands, and my move is taken back.
+      const unsent = (room.sync ?? room.moves.length) <= msg.n
+      if (msg.n === room.moves.length - 1 && moverOf(msg.n) === msg.s && unsent && sideOfPlayer(room, room.me) === msg.s) {
+        return { ...room, moves: room.moves.slice(0, msg.n), clock: (room.clock ?? []).slice(0, msg.n), flagged: msg.s }
+      }
+      return room
     }
     case 'resign': {
       const side = sideOfPlayer(room, msg.p)
@@ -157,7 +245,7 @@ export function applyMsg(room: Room, msg: Msg): Room {
       if (!gameState(room).over || room.left) return room
       const votes = [...room.votes, msg.p]
       if (votes.length < 2) return { ...room, votes }
-      return { ...room, game: room.game + 1, moves: [], resigned: null, votes: [], rated: false }
+      return { ...room, game: room.game + 1, moves: [], resigned: null, votes: [], rated: false, clock: [], flagged: null, sync: 0 }
     }
     case 'leave': {
       if (msg.p === room.me || !sideOfPlayer(room, msg.p)) return room
@@ -178,7 +266,7 @@ export function parseNtfyLine(line: string): { id: string; body: string; time: n
   }
 }
 
-export type Seek = { p: string; nick: string; r: number; room: string; time: number }
+export type Seek = { p: string; nick: string; r: number; room: string; time: number; tc: number }
 
 /** Lobby messages: seeks still open (no `gone` for their room). */
 export function openSeeks(lines: { body: string; time: number }[], me: string): Seek[] {
@@ -194,7 +282,7 @@ export function openSeeks(lines: { body: string; time: number }[], me: string): 
     if (o.v !== 1 || typeof o.room !== 'string' || !isCode(o.room)) continue
     if (o.t === 'gone') gone.add(o.room)
     if (o.t === 'seek' && typeof o.p === 'string' && o.p !== me) {
-      seeks.push({ p: o.p, nick: cleanNick(o.nick), r: cleanRating(o.r), room: o.room, time: l.time })
+      seeks.push({ p: o.p, nick: cleanNick(o.nick), r: cleanRating(o.r), room: o.room, time: l.time, tc: cleanTc(o.tc) })
     }
   }
   return seeks.filter(s => !gone.has(s.room))

@@ -70,7 +70,7 @@ export const SOUND_PACKS: Record<Settings['pack'], { name: string }> = {
   eski: { name: 'Eski' },
 }
 
-export const SETTINGS0: Settings = { theme: 'ahsap', pieces: 'dolu', sound: true, pack: 'A', anim: true }
+export const SETTINGS0: Settings = { theme: 'ahsap', pieces: 'dolu', sound: true, pack: 'A', anim: true, tc: 5 }
 
 // Own keys only: 'toString' is "in" every object.
 const known = <T extends object>(table: T, key: unknown): key is keyof T => typeof key === 'string' && Object.hasOwn(table, key)
@@ -84,6 +84,7 @@ export function cleanSettings(raw: unknown): Settings {
     sound: typeof o.sound === 'boolean' ? o.sound : SETTINGS0.sound,
     pack: known(SOUND_PACKS, o.pack) ? o.pack : SETTINGS0.pack,
     anim: typeof o.anim === 'boolean' ? o.anim : SETTINGS0.anim,
+    tc: o.tc === 1 || o.tc === 5 || o.tc === 10 ? o.tc : SETTINGS0.tc,
   }
 }
 

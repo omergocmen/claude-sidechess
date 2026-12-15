@@ -39,6 +39,16 @@ export type Room = {
   note: string
   /** Wire bodies that failed to publish, sent again by the poll loop. */
   outbox?: string[]
+  /** Minutes on each player's clock: 1, 5 or 10; 0 for an untimed game. */
+  tc?: number
+  /** After each move, the time its mover had left, in ms (same length as `moves`). */
+  clock?: number[]
+  /** When this client saw the current turn begin, ms since epoch. */
+  turnAt?: number
+  /** The side that ran out of time. */
+  flagged?: 'w' | 'b' | null
+  /** How many of the moves the relay has given back: the rest are mine, still on their way. */
+  sync?: number
 }
 
 export type Profile = {
@@ -61,6 +71,8 @@ export type Settings = {
   /** Which sound pack plays: real recordings A, B, C, D, or the old synthesized set. */
   pack: 'A' | 'B' | 'C' | 'D' | 'eski'
   anim: boolean
+  /** Minutes per player for new games. */
+  tc: 1 | 5 | 10
 }
 
 /** One row of the leaderboard, as the server answers it. */

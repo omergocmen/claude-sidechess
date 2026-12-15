@@ -10,8 +10,8 @@ import { bannerSvg, floatingPieceSvg, squareColor, squareSvg, tallSquareSvg } fr
 import { chooseMove, makeBotProfile, shouldResign, thinkTime } from './bot.ts'
 import {
   type Msg, type Room,
-  LOBBY_TOPIC, applyMsg, elo, gameState, isCode, makeCode, makeId, mySide, newRoom,
-  normalizeCode, openSeeks, opponent, parseMsg, parseNtfyLine, topicOf,
+  LOBBY_TOPIC, TIME_CONTROLS, applyMsg, clockState, elo, fixRoom, formatClock, gameState, isCode, makeCode, makeId,
+  moverOf, mySide, newRoom, normalizeCode, openSeeks, opponent, parseMsg, parseNtfyLine, topicOf,
 } from './room.ts'
 
 type $ = EngineInterface
@@ -40,6 +40,17 @@ const profileAtom = atom({ plugin: 'sidechess', key: 'profile' } as const, null,
 let loopToken = 0
 let botToken = 0
 let botPending = false
+let flagToken = 0
+// The live connection to the room's topic (see streamRoom).
+let streamToken = 0
+let streamCode = ''
+let streamLive = false
+// When the stream last said anything (ntfy sends a keepalive every 45 s).
+let streamHeard = 0
+// Relay messages already applied, by id: the stream and the poll may both bring one.
+const seenIds = new Set<string>()
+// Network rounds run one after another, never two at once.
+let tickChain: Promise<unknown> = Promise.resolve()
 
 
 // ---------- profile ----------
@@ -228,9 +239,15 @@ async function reportResult($: $, room: Room, result: 'win' | 'loss' | 'draw') {
 let saving: Promise<unknown> = Promise.resolve()
 
 async function setRoom($: $, room: Room | null) {
-  await update($, roomAtom, () => room)
-  const savedAt = await $.clock.now()
-  saving = saving.then(() => $.store.set('room', room ? { room, savedAt } : null)).catch(() => undefined)
+  const now = await $.clock.now()
+  // A new turn starts the clock from now. A game brought back from storage
+  // keeps its own start, so the time it was away is charged.
+  const next = await update($, roomAtom, prev => {
+    if (!room) return room
+    const turned = prev ? prev.moves.length !== room.moves.length || prev.game !== room.game || prev.code !== room.code : !room.turnAt
+    return turned ? { ...room, turnAt: now } : room
+  })
+  saving = saving.then(() => $.store.set('room', next ? { room: next, savedAt: now } : null)).catch(() => undefined)
 }
 
 /** Changes the view state; a change that changes nothing writes nothing, so
@@ -280,12 +297,67 @@ function startLoop($: $, delay = 0) {
 
 function stopLoop() {
   loopToken++
+  streamToken++
+  streamCode = ''
+  streamLive = false
+}
+
+function runTick($: $, given?: NtfyLine[]): Promise<number> {
+  const run = tickChain.then(() => tick($, given))
+  tickChain = run.catch(() => 0)
+  return run
+}
+
+type NtfyLine = { id: string; body: string; time: number }
+
+/** Keeps a connection open to the room's topic: ntfy sends each message the
+ * moment it is posted, so a move shows at once rather than at the next poll,
+ * and one open request costs nothing of ntfy's request allowance. The poll
+ * stays as the safety net. */
+function ensureStream($: $, code: string) {
+  if (streamCode === code) return
+  streamCode = code
+  const token = ++streamToken
+  void streamRoom($, token, code).catch(() => {
+    if (token === streamToken) streamLive = false
+  })
+}
+
+async function streamRoom($: $, token: number, code: string) {
+  let quick = 0
+  while (token === streamToken && quick < 3) {
+    const room = await read($, roomAtom)
+    if (!room || room.mode !== 'online' || room.code !== code) break
+    const opened = await $.clock.now()
+    try {
+      const feed = $.http.stream(`${NTFY}/${topicOf(code)}/json?since=${encodeURIComponent(room.cursor)}`, { timeoutMs: 110_000 })
+      let buf = ''
+      for await (const piece of feed) {
+        if (token !== streamToken) break
+        streamLive = true
+        streamHeard = await $.clock.now()
+        buf += piece.text ?? ''
+        const parts = buf.split('\n')
+        buf = parts.pop() ?? ''
+        const lines = parts.map(parseNtfyLine).filter((x): x is NtfyLine => x !== null)
+        if (lines.length) await runTick($, lines).catch(() => 0)
+      }
+    } catch {
+      // ended by its timeout or the network: open it again
+    }
+    streamLive = false
+    if (token !== streamToken) return
+    // One that ends at once is no stream (an error, or a host that answers
+    // in one piece): after three, the poll alone carries the room.
+    quick = (await $.clock.now()) - opened < 5000 ? quick + 1 : 0
+    await $.clock.sleep(quick ? 1500 * quick : 300)
+  }
 }
 
 function schedule($: $, token: number, ms: number) {
   $.clock.after(ms, () => {
     if (token !== loopToken) return
-    void tick($)
+    void runTick($)
       .catch(() => 8000)
       .then(next => {
         if (token === loopToken && next > 0) schedule($, token, next)
@@ -293,12 +365,18 @@ function schedule($: $, token: number, ms: number) {
   })
 }
 
-/** One round of network work; answers the ms until the next, 0 to stop. */
-async function tick($: $): Promise<number> {
+/** One round of network work, on what the poll brings or the lines the
+ * stream gave; answers the ms until the next poll, 0 to stop. */
+async function tick($: $, given?: NtfyLine[]): Promise<number> {
   const room = await read($, roomAtom)
   if (!room || room.mode !== 'online') return 0
   const me = room.me
-  const { status, lines } = await poll($, topicOf(room.code), room.cursor)
+  if (room.code) ensureStream($, room.code)
+  const { status, lines: all } = given ? { status: 200, lines: given } : await poll($, topicOf(room.code), room.cursor)
+  const lines = all.filter(l => !seenIds.has(l.id))
+  for (const l of lines) seenIds.add(l.id)
+  if (seenIds.size > 600) for (const id of [...seenIds].slice(0, 300)) seenIds.delete(id)
+  const now = await $.clock.now()
   if (status === 429) {
     await setUi($, { error: 'Sunucu yoğun, biraz yavaşlıyorum…' })
     return 30_000
@@ -319,8 +397,11 @@ async function tick($: $): Promise<number> {
         if (msg.t === 'join') joins.push(msg)
         x = applyMsg(x, msg)
       }
-      x = { ...x, cursor: line.id }
     }
+    const last = all[all.length - 1]
+    if (last && x.cursor !== last.id) x = { ...x, cursor: last.id }
+    // A move came: the turn, and its clock, start now.
+    if (x.moves.length !== r.moves.length || x.game !== r.game) x = { ...x, turnAt: now }
     // The host lets in the first one who knocks.
     start = null
     const knock = joins.find(j => j.p !== me)
@@ -377,6 +458,9 @@ async function tick($: $): Promise<number> {
   if (!before.over && gs.over && (gs.reason === 'resign' || gs.reason === 'left') && gs.winner === side) {
     $.ui.toast(`♟ ${opponent(next)?.nick} ${gs.reason === 'left' ? 'oyundan ayrıldı' : 'teslim oldu'}.`)
   }
+  if (!before.over && gs.over && gs.reason === 'time') {
+    $.ui.toast(next.flagged === side ? '♟ Süren bitti.' : `♟ ${opponent(next)?.nick} süresi bitti.`)
+  }
   // Messages that failed to go out earlier go now.
   const queued = (await read($, roomAtom))?.outbox ?? []
   if (queued.length) {
@@ -394,6 +478,8 @@ async function tick($: $): Promise<number> {
     return next.isPublic ? 1500 : 6000
   }
   if (gs.over) return next.left ? 0 : 20_000
+  // With the stream open the poll is only the safety net.
+  if (streamLive && now - streamHeard < 60_000) return 20_000
   return gs.pos.turn === side ? 15_000 : 5000
 }
 
@@ -434,6 +520,54 @@ async function afterChange($: $) {
   else if (gs.over) $.ui.status(undefined)
   else $.ui.status(gs.pos.turn === side ? '♟ sıra sende' : `♟ ${opp.nick} düşünüyor`)
   if (room.mode === 'bot') scheduleBot($)
+  await armFlag($)
+}
+
+// ---------- the clock ----------
+
+/** How long past a clock's end its flag is waited for: the opponent's own
+ * client says it first; mine says it for them after a moment of network. */
+const graceOf = (room: Room, s: Side) => (room.mode === 'online' && s !== mySide(room) ? 2500 : 0)
+
+/** Sets the timer that ends the game when the running clock runs out. */
+async function armFlag($: $) {
+  const token = ++flagToken
+  const room = await read($, roomAtom)
+  if (!room || !room.tc) return
+  const cs = clockState(room)
+  const s = cs.running
+  if (!s) return
+  const due = cs.since + cs[s] + graceOf(room, s) - (await $.clock.now())
+  $.clock.after(Math.max(0, due) + 20, () => {
+    if (token === flagToken) void checkFlag($).catch(() => undefined)
+  })
+}
+
+/** The running clock is out: says so. Online the flag goes over the relay
+ * and counts when it comes back, so both sides end the game alike. */
+async function checkFlag($: $) {
+  const room = await read($, roomAtom)
+  if (!room || !room.tc) return
+  const cs = clockState(room)
+  const s = cs.running
+  if (!s) return
+  if ((await $.clock.now()) < cs.since + cs[s] + graceOf(room, s)) {
+    await armFlag($)
+    return
+  }
+  const msg: Msg = { v: 1, t: 'flag', p: room.me, g: room.game, n: room.moves.length, s }
+  if (room.mode === 'online') {
+    await publish($, topicOf(room.code), msg)
+    startLoop($, 300)
+  } else {
+    await localMsg($, msg)
+  }
+}
+
+/** What `s` has left right now. */
+async function timeLeft($: $, room: Room, s: Side): Promise<number> {
+  const cs = clockState(room)
+  return cs.running === s ? cs[s] - ((await $.clock.now()) - cs.since) : cs[s]
 }
 
 // ---------- the bot ----------
@@ -460,7 +594,10 @@ function scheduleBot($: $) {
     if (!side || gs.pos.turn === side) return
     botPending = true
     const token = ++botToken
-    const wait = thinkTime(room.moves.length, legalMoves(gs.pos).length)
+    // A human's pace, quicker the shorter the game, and never past its clock.
+    const pace = room.tc === 1 ? 0.2 : room.tc === 5 ? 0.4 : 0.5
+    let wait = thinkTime(room.moves.length, legalMoves(gs.pos).length) * pace
+    if (room.tc) wait = Math.min(wait, Math.max(150, (await timeLeft($, room, gs.pos.turn)) / 25))
     $.clock.after(wait, () => {
       void (async () => {
         botPending = false
@@ -475,7 +612,9 @@ function scheduleBot($: $) {
           await localMsg($, { v: 1, t: 'resign', p: 'bot', g: now.game })
           return
         }
-        await localMsg($, { v: 1, t: 'move', p: 'bot', g: now.game, n: now.moves.length, m: choice.uci })
+        const mv: Extract<Msg, { t: 'move' }> = { v: 1, t: 'move', p: 'bot', g: now.game, n: now.moves.length, m: choice.uci }
+        if (now.tc) mv.c = Math.max(0, Math.round(await timeLeft($, now, pos.turn)))
+        await localMsg($, mv)
         const after = gameState((await read($, roomAtom))!)
         if (!after.over) $.ui.toast(`♟ ${now.bot.nick}: ${after.sans[after.sans.length - 1]} — sıra sende`)
       })()
@@ -502,6 +641,7 @@ async function startBotGame($: $, from: Room) {
     flip: Math.random() < 0.5 ? 0 : 1,
     isPublic: true,
     cursor: from.cursor,
+    tc: from.tc || cleanSettings(await read($, settingsAtom)).tc,
   })
   botToken++
   botPending = false
@@ -517,6 +657,7 @@ async function startBotGame($: $, from: Room) {
 
 async function quickMatch($: $, again = false) {
   const profile = await loadProfile($)
+  const tc = cleanSettings(await read($, settingsAtom)).tc
   await setUi($, { busy: 'Rakip aranıyor…', error: '', selected: -1, promo: null })
   let seeks: ReturnType<typeof openSeeks> = []
   try {
@@ -526,22 +667,22 @@ async function quickMatch($: $, again = false) {
   } catch {
     seeks = []
   }
-  seeks = seeks.filter(s => Math.abs(s.r - profile.rating) <= MATCH_RANGE)
+  seeks = seeks.filter(s => s.tc === tc && Math.abs(s.r - profile.rating) <= MATCH_RANGE)
   seeks.sort((a, b) => Math.abs(a.r - profile.rating) - Math.abs(b.r - profile.rating))
   const seek = again ? seeks.find(s => Math.random() < 0.7) : seeks[0]
   const me = { id: profile.id, nick: profile.nick, r: profile.rating }
   if (seek) {
     await publish($, LOBBY_TOPIC, { v: 1, t: 'gone', room: seek.room })
-    await setRoom($, newRoom({ mode: 'online', me: me.id, code: seek.room, isPublic: true, seekUntil: (await $.clock.now()) + JOIN_WAIT_MS }))
+    await setRoom($, newRoom({ mode: 'online', me: me.id, code: seek.room, isPublic: true, tc, seekUntil: (await $.clock.now()) + JOIN_WAIT_MS }))
     await publish($, topicOf(seek.room), { v: 1, t: 'join', p: me.id, nick: me.nick, r: me.r })
     startLoop($, 1500)
     return
   }
   const code = makeCode()
-  const open: Msg = { v: 1, t: 'open', p: me.id, nick: me.nick, r: me.r }
+  const open: Msg = { v: 1, t: 'open', p: me.id, nick: me.nick, r: me.r, tc }
   await setRoom($, applyMsg(newRoom({ mode: 'online', me: me.id, code, isPublic: true, seekUntil: (await $.clock.now()) + SEEK_MIN_MS + Math.floor(Math.random() * SEEK_SPREAD_MS) }), open))
   await publish($, topicOf(code), open)
-  await publish($, LOBBY_TOPIC, { v: 1, t: 'seek', p: me.id, nick: me.nick, r: me.r, room: code })
+  await publish($, LOBBY_TOPIC, { v: 1, t: 'seek', p: me.id, nick: me.nick, r: me.r, room: code, tc })
   await afterChange($)
   startLoop($, 2500)
 }
@@ -549,7 +690,8 @@ async function quickMatch($: $, again = false) {
 async function openPrivate($: $) {
   const profile = await loadProfile($)
   const code = makeCode()
-  const open: Msg = { v: 1, t: 'open', p: profile.id, nick: profile.nick, r: profile.rating }
+  const tc = cleanSettings(await read($, settingsAtom)).tc
+  const open: Msg = { v: 1, t: 'open', p: profile.id, nick: profile.nick, r: profile.rating, tc }
   await setRoom($, applyMsg(newRoom({ mode: 'online', me: profile.id, code }), open))
   await setUi($, { busy: '', error: '', selected: -1, promo: null })
   if (!(await publish($, topicOf(code), open))) {
@@ -577,14 +719,25 @@ async function joinPrivate($: $, raw: string) {
 async function sendMove($: $, uci: string) {
   const room = await read($, roomAtom)
   if (!room) return
-  const msg: Msg = { v: 1, t: 'move', p: room.me, g: room.game, n: room.moves.length, m: uci }
+  const msg: Extract<Msg, { t: 'move' }> = { v: 1, t: 'move', p: room.me, g: room.game, n: room.moves.length, m: uci }
+  if (room.tc) {
+    const left = await timeLeft($, room, moverOf(room.moves.length))
+    if (left <= 0) {
+      await setUi($, { selected: -1, promo: null, hold: null })
+      await checkFlag($)
+      return
+    }
+    msg.c = Math.round(left)
+  }
   const next = applyMsg(room, msg)
   if (next === room) return
   await setRoom($, next)
   await setUi($, { selected: -1, promo: null, hold: null })
+  // The move leaves first; its sound and the rest follow while it travels.
+  const out = room.mode === 'online' ? publish($, topicOf(room.code), msg) : Promise.resolve(true)
   await afterChange($)
   if (room.mode === 'online') {
-    if (!(await publish($, topicOf(room.code), msg))) {
+    if (!(await out)) {
       await update($, roomAtom, r => (r && r.code === room.code ? { ...r, outbox: [...(r.outbox ?? []), JSON.stringify(msg)] } : r))
       await setUi($, { error: 'Hamle gönderilemedi, tekrar deneniyor…' })
     }
@@ -737,7 +890,7 @@ const GLYPH: Record<string, string> = {
 const NAME: Record<string, string> = { K: 'şah', Q: 'vezir', R: 'kale', B: 'fil', N: 'at', P: 'piyon' }
 const REASON: Record<string, string> = {
   checkmate: 'şah mat', stalemate: 'pat', fifty: '50 hamle kuralı', material: 'yetersiz taş',
-  repetition: 'üç kez tekrar', resign: 'teslim', left: 'rakip ayrıldı',
+  repetition: 'üç kez tekrar', resign: 'teslim', left: 'rakip ayrıldı', time: 'süre bitti',
 }
 
 export const register: Register = on => {
@@ -752,10 +905,12 @@ export const register: Register = on => {
     const saved = (await $.store.get('room')) as { room: Room; savedAt: number } | null | undefined
     const live = await read($, roomAtom)
     if (live) {
+      // A room an earlier version of the mod kept: what it lacks is filled in.
+      await update($, roomAtom, r => (r ? fixRoom(r) : r))
       await afterChange($)
       if (live.mode === 'online') startLoop($, 500)
     } else if (saved?.room && (await $.clock.now()) - saved.savedAt < KEEP_ROOM_MS && !gameState(saved.room).over) {
-      await setUi($, { resumable: saved.room })
+      await setUi($, { resumable: fixRoom(saved.room) })
     }
     return next(e)
   })
@@ -997,8 +1152,15 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
             </Box>
           ) : null}
           <Box flexDirection="column" alignItems="center" gap={1} width="100%">
+            <Box flexDirection="row" justifyContent="center" gap={2}>
+              {TIME_CONTROLS.map(t => (
+                <Button key={`tc${t}`} variant={settings.tc === t ? 'primary' : 'secondary'} onPress={() => saveSettings($, { tc: t })}>
+                  {settings.tc === t ? `● ${t} dk` : `${t} dk`}
+                </Button>
+              ))}
+            </Box>
             <Button key="quick" variant="primary" onPress={() => quickMatch($)}>Hızlı eşleş</Button>
-            <Text dimColor>Puanına en yakın rakiple eşleşirsin.</Text>
+            <Text dimColor>{`Puanına en yakın, ${settings.tc} dakikalık oyun seçen rakiple eşleşirsin.`}</Text>
           </Box>
           <Box flexDirection="row" justifyContent="space-evenly" width="100%">
             <Button key="private" onPress={() => openPrivate($)}>Arkadaşla oyna</Button>
@@ -1254,6 +1416,9 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
     // they lead, and on the right a box that lights while they are to move.
     const material = materialOf(gs.pos.board)
     const barWidth = Svg ? 8 * k : undefined
+    // The clocks as they stood when this turn began; each Client counts down
+    // by itself (the drawing never reads the time).
+    const clocks = clockState(room)
     const playerBar = (key: string, nick: string, rating: number, color: Side) => {
       const took = color === 'w' ? material.byWhite : material.byBlack
       const lead = color === 'w' ? material.lead : -material.lead
@@ -1280,11 +1445,27 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
               ) : null}
             </Box>
           </Box>
-          <Box paddingX={1} backgroundColor={turn ? '#EEEED2' : undefined}>
-            <Text bold={turn} color={turn ? '#262421' : undefined} dimColor={!turn}>
-              {turn ? `● ${name}` : name}
-            </Text>
-          </Box>
+          {clocks.tc && Client ? (
+            <Client
+              key={`clock-${key}`}
+              module="./clock.tsx"
+              width={10}
+              height={Svg ? 2 : 1}
+              props={{ ms: clocks[color], running: clocks.running === color, since: clocks.since }}
+            />
+          ) : clocks.tc ? (
+            <Box paddingX={1} backgroundColor={clocks.running === color ? '#EEEED2' : undefined}>
+              <Text bold color={clocks.running === color ? '#262421' : undefined}>
+                {formatClock(clocks[color])}
+              </Text>
+            </Box>
+          ) : (
+            <Box paddingX={1} backgroundColor={turn ? '#EEEED2' : undefined}>
+              <Text bold={turn} color={turn ? '#262421' : undefined} dimColor={!turn}>
+                {turn ? `● ${name}` : name}
+              </Text>
+            </Box>
+          )}
         </Box>
       )
     }

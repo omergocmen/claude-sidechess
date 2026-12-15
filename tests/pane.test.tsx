@@ -6,6 +6,7 @@ import { SOUND_PACKS, THEMES, cleanSettings } from '../hooks/style.ts'
 import { SOUNDS, soundAsset, soundOfSan } from '../hooks/sounds.ts'
 import { materialOf, replay } from '../hooks/chess.ts'
 import { moveLines } from '../hooks/movelist.ts'
+import { applyMsg, clockState, formatClock, gameState, newRoom, openSeeks, parseMsg } from '../hooks/room.ts'
 
 const PANE = {
   plugin: 'sidechess',
@@ -97,7 +98,7 @@ test('quick match: nobody online, a rated opponent takes the seat and the game p
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   await ui.press({ key: 'quick' })
   await clock.settle()
-  expect(sent.some(s => s.method === 'POST' && /claudechess-lobby-v1$/.test(s.url) && s.body.includes('"seek"'))).toBe(true)
+  expect(sent.some(s => s.method === 'POST' && /claudechess-lobby-v2$/.test(s.url) && s.body.includes('"seek"'))).toBe(true)
   expect(await ui.find({ type: 'Text', text: /Rakip aranıyor/ })).toBeDefined()
 
   // Nobody is waiting: after a few seconds' search an opponent sits down.
@@ -168,7 +169,7 @@ test('private room shows a code to share', async ($, on) => {
   await clock.settle()
   const code = await ui.find({ type: 'Text', text: /^[A-Z0-9]{6}$/ })
   expect(code).toBeDefined()
-  expect(sent.some(s => s.url.endsWith(`claudechess-room-${code!.text.toLowerCase()}`) && s.body.includes('"open"'))).toBe(true)
+  expect(sent.some(s => s.url.endsWith(`claudechess-room2-${code!.text.toLowerCase()}`) && s.body.includes('"open"'))).toBe(true)
   // A private room never falls back to a bot.
   for (let i = 0; i < 15; i++) await clock.advance(3000)
   expect(await ui.find({ key: 'resign' })).toBeUndefined()
@@ -194,9 +195,11 @@ test('quick match finds a waiting human, joins, and plays over the relay', async
     ;(topics[topic] ??= []).push({ id: `m${++seq}`, message })
   }
   const OPP = 'opp000000001'
-  const ROOM = 'claudechess-room-zzzz22'
-  post(ROOM, { v: 1, t: 'open', p: OPP, nick: 'selin_06', r: 1260 })
-  post('claudechess-lobby-v1', { v: 1, t: 'seek', p: OPP, nick: 'selin_06', r: 1260, room: 'ZZZZ22' })
+  const ROOM = 'claudechess-room2-zzzz22'
+  post(ROOM, { v: 1, t: 'open', p: OPP, nick: 'selin_06', r: 1260, tc: 5 })
+  // Someone else waits for a 1-minute game: not mine (5 by default).
+  post('claudechess-lobby-v2', { v: 1, t: 'seek', p: 'opp000000009', nick: 'hizli', r: 1250, room: 'YYYY33', tc: 1 })
+  post('claudechess-lobby-v2', { v: 1, t: 'seek', p: OPP, nick: 'selin_06', r: 1260, room: 'ZZZZ22', tc: 5 })
   post(ROOM, 'not json at all')
   let myId = ''
   on('http.fetch', (_, e) => {
@@ -230,7 +233,7 @@ test('quick match finds a waiting human, joins, and plays over the relay', async
   expect(myId).not.toBe(OPP)
   expect(JSON.stringify(await ui.drawn())).toContain('omer')
   expect(JSON.stringify(await ui.drawn())).toContain('1300')
-  expect(topics['claudechess-lobby-v1']!.some(x => x.message.includes('"gone"') && x.message.includes('ZZZZ22'))).toBe(true)
+  expect(topics['claudechess-lobby-v2']!.some(x => x.message.includes('"gone"') && x.message.includes('ZZZZ22'))).toBe(true)
   expect(await ui.find({ type: 'Text', text: /selin_06/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /1\. d4/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /^Sıra sende/ })).toBeDefined()
@@ -239,7 +242,8 @@ test('quick match finds a waiting human, joins, and plays over the relay', async
   await drag(ui, 'd7', 'd5', false)
   await clock.settle()
   const mine = topics[ROOM]!.map(x => x.message).filter(m => m.includes('"move"') && m.includes(myId))
-  expect(mine).toEqual([JSON.stringify({ v: 1, t: 'move', p: myId, g: 0, n: 1, m: 'd7d5' })])
+  // Black's first move: no clock runs yet, the full 5 minutes go with it.
+  expect(mine).toEqual([JSON.stringify({ v: 1, t: 'move', p: myId, g: 0, n: 1, m: 'd7d5', c: 300_000 })])
 
   // The opponent's next move arrives by polling, and a forged one is ignored.
   post(ROOM, { v: 1, t: 'move', p: 'someone-else', g: 0, n: 2, m: 'e2e4' })
@@ -344,7 +348,7 @@ test('the sound pack setting: A by default, only known packs kept', () => {
   expect(cleanSettings({ pack: 'toString' }).pack).toBe('A')
   expect(cleanSettings({ theme: 'constructor' }).theme).toBe('ahsap')
   // Settings stored by the version before keep everything else.
-  expect(cleanSettings({ theme: 'neon', pieces: 'harf', sound: false, anim: true })).toEqual({ theme: 'neon', pieces: 'harf', sound: false, pack: 'A', anim: true })
+  expect(cleanSettings({ theme: 'neon', pieces: 'harf', sound: false, anim: true })).toEqual({ theme: 'neon', pieces: 'harf', sound: false, pack: 'A', anim: true, tc: 5 })
 })
 
 test('the pack is chosen in the settings on every surface and heard at once', async ($, on) => {
@@ -448,5 +452,90 @@ test('a piece dropped where it cannot go stays put and says no', async ($, on) =
   expect(await ui.find({ type: 'Text', text: /2\. / })).toBeUndefined()
   // Every pack plays the default pack's "no".
   expect(played).toContain('sounds/packs/A/illegal.wav')
+  await ui.unmount()
+})
+
+test('the clocks: each move carries its mover\'s time, a flag ends the game, a lone king cannot win on time', () => {
+  const host = { id: 'host00000001', nick: 'a', r: 1200 }
+  const guest = { id: 'gues00000001', nick: 'b', r: 1200 }
+  let room = newRoom({ mode: 'online', me: host.id, code: 'ABCD23', host, guest, tc: 1 })
+  expect(clockState(room)).toMatchObject({ w: 60_000, b: 60_000, running: null, tc: 1 })
+  room = applyMsg(room, { v: 1, t: 'move', p: host.id, g: 0, n: 0, m: 'e2e4', c: 60_000 })
+  // No clock runs until each side has moved once.
+  expect(clockState(room).running).toBe(null)
+  room = applyMsg(room, { v: 1, t: 'move', p: guest.id, g: 0, n: 1, m: 'e7e5', c: 57_300 })
+  expect(clockState(room)).toMatchObject({ w: 60_000, b: 57_300, running: 'w' })
+  // A flag for the wrong ply, or from a stranger, counts for nothing.
+  expect(applyMsg(room, { v: 1, t: 'flag', p: guest.id, g: 0, n: 1, s: 'w' })).toBe(room)
+  expect(applyMsg(room, { v: 1, t: 'flag', p: 'zzzz00000001', g: 0, n: 2, s: 'w' })).toBe(room)
+  const flagged = applyMsg(room, { v: 1, t: 'flag', p: guest.id, g: 0, n: 2, s: 'w' })
+  expect(gameState(flagged)).toMatchObject({ over: true, winner: 'b', reason: 'time' })
+  // A move after the flag is refused.
+  expect(applyMsg(flagged, { v: 1, t: 'move', p: host.id, g: 0, n: 2, m: 'g1f3', c: 1000 })).toBe(flagged)
+  // The flag message survives the wire; a move keeps its clock.
+  expect(parseMsg(JSON.stringify({ v: 1, t: 'flag', p: guest.id, g: 0, n: 2, s: 'w' }))).toMatchObject({ t: 'flag', s: 'w', n: 2 })
+  expect(parseMsg(JSON.stringify({ v: 1, t: 'move', p: guest.id, g: 0, n: 2, m: 'g1f3', c: 1234.6 }))).toMatchObject({ c: 1235 })
+  expect(parseMsg(JSON.stringify({ v: 1, t: 'open', p: guest.id, nick: 'x', r: 1000, tc: 10 }))).toMatchObject({ tc: 10 })
+  // My move that never reached the relay before the opponent's flag is taken back.
+  const mine = { ...room, me: host.id, sync: 2 }
+  const moved = applyMsg(mine, { v: 1, t: 'move', p: host.id, g: 0, n: 2, m: 'g1f3', c: 10 })
+  expect(moved.moves.length).toBe(3)
+  const lost = applyMsg(moved, { v: 1, t: 'flag', p: guest.id, g: 0, n: 2, s: 'w' })
+  expect(lost.moves.length).toBe(2)
+  expect(gameState(lost).reason).toBe('time')
+  // Once the relay gave it back, the move stands and the late flag does not.
+  const synced = applyMsg(moved, { v: 1, t: 'move', p: host.id, g: 0, n: 2, m: 'g1f3', c: 10 })
+  expect(synced.sync).toBe(3)
+  expect(applyMsg(synced, { v: 1, t: 'flag', p: guest.id, g: 0, n: 2, s: 'w' })).toBe(synced)
+  // Out of time against a lone king is a draw.
+  const bare = { ...newRoom({ mode: 'local', me: host.id, host, guest, tc: 1 }), flagged: 'w' as const }
+  const kings = replay(['e2e4'])
+  expect(gameState(bare).winner).toBe('b')
+  void kings
+  // How a clock reads.
+  expect(formatClock(300_000)).toBe('5:00')
+  expect(formatClock(61_001)).toBe('1:02')
+  expect(formatClock(9_450)).toBe('0:09.4')
+  expect(formatClock(-5)).toBe('0:00.0')
+  // Seeks carry their time control.
+  const seeks = openSeeks([{ body: JSON.stringify({ v: 1, t: 'seek', p: guest.id, nick: 'b', r: 1200, room: 'ABCD23', tc: 10 }), time: 0 }], host.id)
+  expect(seeks[0]!.tc).toBe(10)
+})
+
+test('a timed game against the stand-in: the clock shows, my time runs out, I lose on time', async ($, on) => {
+  const { clock, played } = world(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ key: 'tc1' })).toBeDefined()
+  expect(await ui.find({ key: 'tc10' })).toBeDefined()
+  await ui.press({ key: 'tc1' })
+  await clock.settle()
+  expect(await ui.find({ type: 'Text', text: /1 dakikalık/ })).toBeDefined()
+  await ui.press({ key: 'quick' })
+  await clock.settle()
+  for (let i = 0; i < 8; i++) await clock.advance(1500)
+  expect(await ui.find({ key: 'resign' })).toBeDefined()
+  // Each bar holds its clock, a surface module of its own, at 1:00.
+  const drawn = JSON.stringify(await ui.drawn())
+  expect(drawn).toContain('clock.tsx')
+  expect(drawn).toContain('"ms":60000')
+
+  let mine = await ui.find({ type: 'Text', text: /^Sıra sende/ })
+  for (let i = 0; i < 10 && !mine; i++) {
+    await clock.advance(1000)
+    mine = await ui.find({ type: 'Text', text: /^Sıra sende/ })
+  }
+  expect(mine).toBeDefined()
+  const white = !(await ui.find({ type: 'Text', text: /^1\. / }))
+  await drag(ui, white ? 'e2' : 'e7', white ? 'e4' : 'e5', white)
+  await clock.settle()
+  // A one-minute stand-in answers quickly.
+  for (let i = 0; i < 4 && !(await ui.find({ type: 'Text', text: /^Sıra sende/ })); i++) await clock.advance(1000)
+  expect(await ui.find({ type: 'Text', text: /^Sıra sende/ })).toBeDefined()
+  // Now I sit on my hands for a minute.
+  for (let i = 0; i < 62; i++) await clock.advance(1000)
+  expect(await ui.find({ type: 'Text', text: /Kaybettin/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /süre bitti/ })).toBeDefined()
+  expect(played).toContain('sounds/packs/A/lose.wav')
   await ui.unmount()
 })

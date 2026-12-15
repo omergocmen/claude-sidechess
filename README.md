@@ -24,7 +24,8 @@ claude plugin install sidechess --marketplace omergocmen/claude-sidechess
 
 ## Özellikler
 
-- **Hızlı eşleş:** Lobide bekleyen, puanı sana en yakın oyuncuyla saniyeler içinde eşleşirsin. Kimse yoksa puanına yakın, kendi oyun stili olan bir rakip oyuna girer; bekleme yok.
+- **1, 5 ve 10 dakikalık oyunlar:** Lobide süreyi seç; her oyuncunun kendi saati var. Süren biterse kaybedersin (rakibin yalnız şahı kaldıysa berabere). Son 20 saniyede saat onda birleri de gösterir ve kırmızıya döner.
+- **Hızlı eşleş:** Lobide bekleyen, aynı süreyi seçmiş ve puanı sana en yakın oyuncuyla saniyeler içinde eşleşirsin. Kimse yoksa puanına yakın, kendi oyun stili olan bir rakip oyuna girer; bekleme yok.
 - **Arkadaşla oyna:** 6 karakterlik oda kodu üretilir, arkadaşın `/chess` açıp kodu girer.
 - **Sürükle-bırak:** Taşı tut, imleçle birlikte gelir, bırak. İstersen tıkla-tıkla da oynarsın. Gidebileceği kareler noktayla gösterilir.
 - **Gerçek satranç sesleri:** Ahşap tahtada ahşap taşların gerçek kayıtları: hamle, taş alma, şah, rok, terfi, geçersiz hamle, oyun başı ve sonu. Hepsi ücretsiz ve Creative Commons 0.
@@ -36,7 +37,7 @@ claude plugin install sidechess --marketplace omergocmen/claude-sidechess
 
 ## Nasıl çalışır, gizlilik
 
-Hamleler ücretsiz ve herkese açık [ntfy.sh](https://ntfy.sh) üzerinden taşınır: oda kodunu bilen hamleleri görebilir. Mesajlarda yalnızca rastgele bir oyuncu kimliği, takma ad, puan ve hamleler bulunur. Gelen her mesaj doğrulanır; kuraldışı ya da sırası gelmemiş hamleler yok sayılır.
+Hamleler ücretsiz ve herkese açık [ntfy.sh](https://ntfy.sh) üzerinden taşınır: oda kodunu bilen hamleleri görebilir. Oda konusuna açık tutulan tek bir bağlantı sayesinde rakibin hamlesi yarım saniye içinde ekranda olur. Bağlantı kurulamazsa mod birkaç saniyede bir sorarak devam eder. Mesajlarda yalnızca rastgele bir oyuncu kimliği, takma ad, puan ve hamleler bulunur. Gelen her mesaj doğrulanır; kuraldışı ya da sırası gelmemiş hamleler yok sayılır.
 
 **Sıralama:** Online maçların sonucu küçük bir sıralama sunucusuna (`server/leaderboard.js`) gönderilir: rastgele bir kimlik, takma ad ve sonuç. Bir maç ancak iki oyuncu da aynı sonucu bildirirse sayılır ve puanı sunucu hesaplar; aynı IP'den oynanan maçlar sayılmaz. Bağlantı şimdilik düz HTTP'dir. Sunucuya ulaşılamazsa oyun etkilenmez, yalnızca sıralama görünmez.
 
@@ -61,7 +62,8 @@ claude plugin test .
 
 **Claude Sidechess** (Claude Chess) is a free, open-source chess plugin for **Claude Code**. Type `/chess` and a side panel opens next to the chat, so you can play **online multiplayer chess while Claude is coding**.
 
-- **Quick match** pairs you with the waiting player closest to your Elo rating within seconds; private games with a 6-character room code.
+- **1, 5 and 10 minute games** with a clock per player (blitz and bullet), lost on time.
+- **Quick match** pairs you with the waiting player closest to your Elo rating who picked the same time control, within seconds; private games with a 6-character room code. Moves arrive in about half a second over a live ntfy.sh connection.
 - **Drag-and-drop** pieces that follow your cursor, legal-move hints, chess.com-style player bars, captured pieces and move list.
 - **Real wooden chess sounds** (move, capture, check, castle, promotion, illegal move), all CC0 / public domain.
 - Elo rating, leaderboard, 6 board themes, 3 piece styles; works in the Claude desktop app, terminal, VS Code and mobile.
@@ -72,7 +74,7 @@ Install from a Claude Code terminal session:
 /plugin install sidechess --marketplace omergocmen/claude-sidechess
 ```
 
-Keywords: Claude Code plugin, Claude Code mod, Claude chess, chess in Claude Code, play chess while coding, Anthropic Claude, multiplayer chess, satranç.
+Keywords: Claude Code plugin, Claude Code mod, Claude chess, blitz chess, bullet chess, chess clock, chess in Claude Code, play chess while coding, Anthropic Claude, multiplayer chess, satranç.
 
 ## Lisans
 
