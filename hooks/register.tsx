@@ -180,6 +180,35 @@ async function soundFor($: $, room: Room | null) {
   }
 }
 
+// ---------- timing ----------
+
+// For one round of measuring in the real app: what the board's layer timed
+// (press, hold, drop until drawn), how long a message took to reach the
+// hooks, how long a drawing took. Written to perf.log in the mod's data.
+const perfLines: string[] = []
+let perfPath: string | null | undefined
+let perfFlushing = false
+
+async function perfNote($: $, line: string) {
+  perfLines.push(`${new Date().toISOString().slice(11, 23)} ${line}`)
+  if (perfLines.length > 3000) perfLines.splice(0, perfLines.length - 3000)
+  if (perfFlushing) return
+  perfFlushing = true
+  try {
+    if (perfPath === undefined) {
+      const env = await $.process.hookEnv()
+      perfPath = env.CLAUDE_PLUGIN_DATA ? `${env.CLAUDE_PLUGIN_DATA}/perf.log` : null
+    }
+    // A second's worth goes out at once.
+    await $.clock.sleep(1000)
+    if (perfPath) await $.fs.write(perfPath, perfLines.join('\n') + '\n')
+  } catch {
+    perfPath = null
+  } finally {
+    perfFlushing = false
+  }
+}
+
 // ---------- leaderboard ----------
 
 /** This install's lasting id and the secret that proves it to the server. */
@@ -743,6 +772,10 @@ async function sendMove($: $, uci: string) {
   }
   const next = applyMsg(room, msg)
   if (next === room) return
+  // The sound goes first: it says "moved" sooner than any drawing can.
+  const after = gameState(next)
+  void sfx($, soundOfSan(after.sans[after.sans.length - 1] ?? ''))
+  heard = { code: next.code, game: next.game, plies: next.moves.length, over: false, seated: opponent(next) !== null }
   await setRoom($, next)
   await setUi($, { selected: -1, promo: null, hold: null })
   // The move leaves first; its sound and the rest follow while it travels.
@@ -934,6 +967,12 @@ export const register: Register = on => {
   // A square clicked on the cell board: its index in display order.
   on('ui.message', async ($, e, next) => {
     const data = e.data as { t?: unknown; i?: unknown } | null
+    const timed = e.data as { t?: unknown; perf?: unknown; at?: unknown } | null
+    if (e.requestId === PANE && e.element === 'board' && timed && typeof timed.at === 'number') {
+      const late = Date.now() - timed.at
+      const seen = Array.isArray(timed.perf) ? timed.perf.filter((x): x is string => typeof x === 'string').slice(0, 40) : []
+      void perfNote($, `msg ${String(timed.t)} ${late}${seen.length ? ' | ' + seen.join(' | ') : ''}`)
+    }
     const drag = e.data as { t?: unknown; i?: unknown; from?: unknown; x?: unknown; y?: unknown } | null
     if (e.requestId === PANE && e.element === 'board' && drag && drag.t === 'tap') {
       const room = await read($, roomAtom)
@@ -983,7 +1022,10 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    return drawPane($, e)
+    const began = Date.now()
+    const tree = await drawPane($, e)
+    if (e.surface === 'desktop') void perfNote($, `draw ${Date.now() - began}`)
+    return tree
   })
 }
 
@@ -1237,6 +1279,8 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
     const ranks = side === 'w' ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7]
     const files = side === 'w' ? [0, 1, 2, 3, 4, 5, 6, 7] : [7, 6, 5, 4, 3, 2, 1, 0]
     const myTurn = !gs.over && gs.pos.turn === side
+    // A square's display index (top-left 0), as the board's layer counts.
+    const dispOf = (sq: number) => ranks.indexOf(sq >> 3) * 8 + files.indexOf(sq & 7)
 
     const cellOf = (sq: number) => {
       const light = ((sq >> 3) + (sq & 7)) % 2 === 1
@@ -1446,7 +1490,7 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
               </Box>
             ) : null}
             <Box position="absolute" top={0} left={0}>
-              <Client key="board" module="./overlay.tsx" width={8 * k} height={8 * m} props={{ interactive: myTurn, k, m, over: gs.over }} />
+              <Client key="board" module="./overlay.tsx" width={8 * k} height={8 * m} props={{ interactive: myTurn, k, m, over: gs.over, sel: ui.selected >= 0 ? dispOf(ui.selected) : -1, hx: ui.hold?.x ?? -1, hy: ui.hold?.y ?? -1 }} />
             </Box>
           </Box>
         </Box>
