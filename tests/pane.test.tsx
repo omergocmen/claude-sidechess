@@ -607,29 +607,29 @@ test('the nick is changed from the lobby, and an account moves to another comput
   await ui.input({ key: 'nick', text: 'iki kelime' })
   await clock.settle()
   expect(await ui.find({ type: 'Text', text: /boşluk/ })).toBeDefined()
-  await ui.input({ key: 'nick', text: 'Ömer.G' })
+  await ui.input({ key: 'nick', text: 'Ayşe.G' })
   await clock.settle()
-  expect(await ui.find({ type: 'Text', text: /^Ömer\.G · puan 1200/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^Ayşe\.G · puan 1200/ })).toBeDefined()
 
   // The account code: copied, and it reads back as this account.
   await ui.press({ key: 'account-copy' })
   await clock.settle()
   expect(copied[0]).toMatch(/^SC1-/)
   // This install's own code reads back whole, with its real ids.
-  expect(readAccountCode(copied[0]!)).toMatchObject({ nick: 'Ömer.G', rating: 1200 })
+  expect(readAccountCode(copied[0]!)).toMatchObject({ nick: 'Ayşe.G', rating: 1200 })
 
   // Another computer's account is pasted: nothing changes before the yes.
-  const other = makeAccountCode({ uid: 'zzzz1111yyyy2222xxxx3333', secret: 'k9j8h7g6f5d4s3a2p1o0i9u8', nick: 'evdeki_omer', rating: 1450, games: 80, wins: 50, losses: 25, draws: 5 })
+  const other = makeAccountCode({ uid: 'zzzz1111yyyy2222xxxx3333', secret: 'k9j8h7g6f5d4s3a2p1o0i9u8', nick: 'evdeki_ayse', rating: 1450, games: 80, wins: 50, losses: 25, draws: 5 })
   await ui.input({ key: 'account-paste', text: 'yanlış bir şey' })
   await clock.settle()
   expect(await ui.find({ type: 'Text', text: /hesap kodu değil/ })).toBeDefined()
   await ui.input({ key: 'account-paste', text: other })
   await clock.settle()
-  expect(await ui.find({ type: 'Text', text: /^Ömer\.G · puan 1200/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^Ayşe\.G · puan 1200/ })).toBeDefined()
   expect(await ui.find({ key: 'account-yes' })).toBeDefined()
   await ui.press({ key: 'account-yes' })
   await clock.settle()
-  expect(await ui.find({ type: 'Text', text: /^evdeki_omer · puan 1450 · 50G 25M 5B/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^evdeki_ayse · puan 1450 · 50G 25M 5B/ })).toBeDefined()
   // Its code is now the one copied: the same id, so the same leaderboard row.
   await ui.press({ key: 'account-copy' })
   await clock.settle()
@@ -637,7 +637,7 @@ test('the nick is changed from the lobby, and an account moves to another comput
   // The account it replaced can be gone back to.
   await ui.press({ key: 'account-back' })
   await clock.settle()
-  expect(await ui.find({ type: 'Text', text: /^Ömer\.G · puan 1200/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^Ayşe\.G · puan 1200/ })).toBeDefined()
   await ui.unmount()
 })
 
