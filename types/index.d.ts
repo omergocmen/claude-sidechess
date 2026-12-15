@@ -49,6 +49,8 @@ export type Room = {
   flagged?: 'w' | 'b' | null
   /** How many of the moves the relay has given back: the rest are mine, still on their way. */
   sync?: number
+  /** What the finished game did to my rating. */
+  delta?: number | null
 }
 
 export type Profile = {
@@ -94,6 +96,8 @@ export type Ui = {
   resumable: Room | null
   /** A piece held under the pointer: its square and the square beneath. */
   hold?: { from: number; over: number; x?: number; y?: number } | null
+  /** The finished game ("code:game") whose result card was clicked away, to see the board. */
+  cardHidden?: string
 }
 
 declare module 'claude-code' {

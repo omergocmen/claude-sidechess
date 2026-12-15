@@ -105,40 +105,97 @@ export function squareSvg(a: SquareArt): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${a.size}" height="${a.size}" viewBox="0 0 100 100">${out.join('')}</svg>`
 }
 
-const CONFETTI = ['#FF4D6D', '#FFD166', '#06D6A0', '#4CC9F0', '#B794F4', '#FF9F1C']
 
-/** The banner over the board when a game ends: confetti for a win. */
-export function bannerSvg(kind: 'win' | 'lose' | 'draw', title: string, sub: string, width: number): string {
-  const h = 74
-  const grad =
-    kind === 'win' ? ['#F6C344', '#E8832A'] : kind === 'lose' ? ['#4A4E5A', '#2B2E36'] : ['#5B8DB8', '#3D6A91']
-  const bits: string[] = []
-  if (kind === 'win') {
-    // Deterministic confetti, falling twice.
-    for (let i = 0; i < 26; i++) {
-      const x = ((i * 37) % 100) / 100 * width
-      const color = CONFETTI[i % CONFETTI.length]
-      const delay = ((i * 13) % 10) / 10
-      const rot = (i * 47) % 360
-      bits.push(
-        `<rect x="${x.toFixed(1)}" y="-10" width="7" height="11" rx="1.5" fill="${color}" transform="rotate(${rot} ${x.toFixed(1)} 0)">` +
-          `<animate attributeName="y" from="-12" to="${h + 12}" dur="1.6s" begin="${delay}s" repeatCount="2" fill="freeze"/></rect>`,
+export type CardPlayer = { nick: string; rating: number; color: 'w' | 'b' }
+
+/** The card laid over the board when a game ends, as chess.com shows it:
+ * the result and how it came, both players with the winner ringed, the
+ * score between them, the time control and my rating change. One accent
+ * colour by result; no confetti. 640 wide, drawn at the slot's width. */
+export function resultCardSvg(o: {
+  kind: 'win' | 'lose' | 'draw'
+  title: string
+  sub: string
+  me: CardPlayer
+  opp: CardPlayer
+  /** My rating change, when the game moved it. */
+  delta: number | null
+  /** The time control's label, e.g. "5 dakika". */
+  tc: string
+  hint: string
+}): string {
+  const W = 640
+  const H = 330
+  const WON = '#81B64C'
+  const accent = o.kind === 'win' ? WON : o.kind === 'lose' ? '#D45545' : '#A9A6A0'
+  const font = `font-family="'Segoe UI Variable Display','Segoe UI',system-ui,-apple-system,sans-serif"`
+  const winner = o.kind === 'win' ? 'me' : o.kind === 'lose' ? 'opp' : null
+  const score = o.kind === 'win' ? ['1', '0'] : o.kind === 'lose' ? ['0', '1'] : ['½', '½']
+  const player = (who: 'me' | 'opp', cx: number) => {
+    const pl = o[who]
+    const won = winner === who
+    const S = 72
+    const x = cx - S / 2
+    const y = 150
+    // Each king on the tile it reads best on.
+    const bg = pl.color === 'w' ? '#45423E' : '#E6E3DA'
+    const king = pl.color === 'w' ? 'K' : 'k'
+    const parts = [
+      won ? `<rect x="${x - 5}" y="${y - 5}" width="${S + 10}" height="${S + 10}" rx="17" fill="none" stroke="${WON}" stroke-width="3"/>` : '',
+      `<rect x="${x}" y="${y}" width="${S}" height="${S}" rx="13" fill="${bg}"/>`,
+      `<g transform="translate(${x + 6} ${y + 4}) scale(${(S - 12) / 100})">${pieceMarkup(king, `rc${o.kind}${who}${pl.color}`, false)}</g>`,
+      won
+        ? `<g transform="translate(${x + S - 4} ${y - 2})"><circle r="13" fill="${WON}" stroke="#262522" stroke-width="3"/>` +
+          `<path d="M-6.5 3.5 L-6.5 -3 L-3.2 0 L0 -5 L3.2 0 L6.5 -3 L6.5 3.5 Z" fill="#fff"/></g>`
+        : '',
+      `<text x="${cx}" y="${y + S + 30}" text-anchor="middle" ${font} font-size="17" font-weight="600" fill="#EDEBE8">${esc(pl.nick)}</text>`,
+    ]
+    // The rating, and beside mine what this game did to it.
+    const ry = y + S + 54
+    if (who === 'me' && o.delta !== null) {
+      const d = o.delta
+      const label = d > 0 ? `+${d}` : d < 0 ? `−${-d}` : '±0'
+      const tone = d > 0 ? '#81B64C' : d < 0 ? '#D45545' : '#A9A6A0'
+      const pw = 14 + label.length * 8.5
+      parts.push(
+        `<text x="${cx - 4}" y="${ry}" text-anchor="end" ${font} font-size="15" fill="#9C9994">${pl.rating}</text>`,
+        `<rect x="${cx + 4}" y="${ry - 15}" width="${pw}" height="21" rx="10.5" fill="${tone}" fill-opacity=".16"/>`,
+        `<text x="${cx + 4 + pw / 2}" y="${ry}" text-anchor="middle" ${font} font-size="13.5" font-weight="700" fill="${tone}">${label}</text>`,
       )
+    } else {
+      parts.push(`<text x="${cx}" y="${ry}" text-anchor="middle" ${font} font-size="15" fill="#9C9994">${pl.rating}</text>`)
     }
+    return parts.join('')
   }
   return (
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${h}" viewBox="0 0 ${width} ${h}">` +
-    `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${grad[0]}"/><stop offset="1" stop-color="${grad[1]}"/></linearGradient></defs>` +
-    `<rect width="${width}" height="${h}" rx="10" fill="url(#g)"/>` +
-    bits.join('') +
-    `<text x="${width / 2}" y="32" text-anchor="middle" font-family="'Segoe UI',Arial,sans-serif" font-size="26" font-weight="800" fill="#fff">${esc(title)}` +
-    (kind === 'win' ? `<animate attributeName="font-size" values="14;30;26" dur=".45s" fill="freeze"/>` : '') +
-    `</text>` +
-    `<text x="${width / 2}" y="56" text-anchor="middle" font-family="'Segoe UI',Arial,sans-serif" font-size="14" fill="rgba(255,255,255,0.85)">${esc(sub)}</text>` +
-    `</svg>`
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">` +
+    `<defs>` +
+    `<filter id="cs" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#000" flood-opacity=".5"/></filter>` +
+    `<clipPath id="cc"><rect x="10" y="6" width="${W - 20}" height="${H - 22}" rx="18"/></clipPath>` +
+    `<radialGradient id="cg" cx=".5" cy="0" r=".75"><stop offset="0" stop-color="${accent}" stop-opacity=".16"/><stop offset="1" stop-color="${accent}" stop-opacity="0"/></radialGradient>` +
+    `</defs>` +
+    // In: a short rise and fade.
+    // With no animation at all the card simply shows.
+    `<g><animate attributeName="opacity" values="0;1" dur=".22s" fill="freeze"/>` +
+    `<animateTransform attributeName="transform" type="translate" values="0 14;0 0" dur=".26s" calcMode="spline" keySplines=".2 .8 .2 1" fill="freeze"/>` +
+    `<rect x="10" y="6" width="${W - 20}" height="${H - 22}" rx="18" fill="#262522" filter="url(#cs)"/>` +
+    `<g clip-path="url(#cc)">` +
+    `<rect x="10" y="6" width="${W - 20}" height="150" fill="url(#cg)"/>` +
+    `<rect x="10" y="6" width="${W - 20}" height="5" fill="${accent}"/>` +
+    `</g>` +
+    `<rect x="10.5" y="6.5" width="${W - 21}" height="${H - 23}" rx="17.5" fill="none" stroke="#FFFFFF" stroke-opacity=".07"/>` +
+    `<text x="${W / 2}" y="68" text-anchor="middle" ${font} font-size="36" font-weight="700" letter-spacing="-.5" fill="#F7F6F4">${esc(o.title)}</text>` +
+    `<text x="${W / 2}" y="100" text-anchor="middle" ${font} font-size="17" fill="#A9A6A0">${esc(o.sub)}</text>` +
+    `<line x1="48" y1="126" x2="${W - 48}" y2="126" stroke="#FFFFFF" stroke-opacity=".07"/>` +
+    player('me', 170) +
+    player('opp', W - 170) +
+    `<text x="${W / 2}" y="198" text-anchor="middle" ${font} font-size="34" font-weight="700" fill="#EDEBE8">` +
+    `<tspan fill="${winner === 'me' ? '#F7F6F4' : '#8C8984'}">${score[0]}</tspan><tspan fill="#5E5B57" dx="10">–</tspan><tspan fill="${winner === 'opp' ? '#F7F6F4' : '#8C8984'}" dx="10">${score[1]}</tspan></text>` +
+    `<text x="${W / 2}" y="224" text-anchor="middle" ${font} font-size="13.5" fill="#8C8984">${esc(o.tc)}</text>` +
+    `<text x="${W / 2}" y="${H - 30}" text-anchor="middle" ${font} font-size="13" fill="#6F6C67">${esc(o.hint)}</text>` +
+    `</g></svg>`
   )
 }
-
 
 export type BoardArt = {
   /** One square's size in CSS pixels. */
@@ -364,7 +421,7 @@ function drawTallSquare(a: TallSquareArt): string {
   const dy = cy - 50
   if (a.piece) {
     const drop = a.drop
-      ? `<animateTransform attributeName="transform" type="translate" values="0 -16;0 3;0 0" keyTimes="0;.7;1" dur=".28s" fill="freeze"/>`
+      ? `<animateTransform attributeName="transform" type="translate" values="0 -10;0 2;0 0" keyTimes="0;.7;1" dur=".2s" fill="freeze"/>`
       : ''
     out.push(
       `<g transform="translate(0 ${dy})"${a.ghost ? ' opacity=".3"' : ''}><g>${drop}<g transform="translate(50 52) scale(0.94) translate(-50 -54)">${art(a.piece, `q${a.seed}`)}</g></g></g>`,

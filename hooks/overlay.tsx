@@ -13,6 +13,8 @@ export type OverlayProps = {
   /** A square's width in columns and height in rows. */
   k: number
   m: number
+  /** The game is over: a click shows or hides the result card. */
+  over?: boolean
 }
 
 type Drag = { from: number; over: number; x: number; y: number }
@@ -39,6 +41,10 @@ const Overlay: ClientModule<OverlayProps, Drag | null> = (p, surface) => {
   const round = (v: number) => Math.round(v * 1000) / 1000
 
   surface.onPointer(ev => {
+    if (p.over) {
+      if (ev.type === 'up') surface.post({ t: 'tap' })
+      return
+    }
     if (!p.interactive) return
     const drag = surface.state ?? null
     if (ev.type === 'down' && (!ev.button || ev.button === 'left')) {

@@ -545,6 +545,20 @@ test('a timed game against the stand-in: the clock shows, my time runs out, I lo
   expect(await ui.find({ type: 'Text', text: /Kaybettin/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /süren bitti/ })).toBeDefined()
   expect(played).toContain('sounds/packs/A/lose.wav')
+  // The result card lies over the board: the loss, how, both players, the rating change.
+  const over = JSON.stringify(await ui.drawn())
+  expect(over).toContain('Kaybettin')
+  expect(over).toContain('Süren bitti')
+  expect(over).toContain('#D45545')
+  expect(over).toContain('1 dakika')
+  expect(over).toMatch(/−\d+/)
+  // A click on the board puts it away to show the position, another brings it back.
+  await ui.post({ t: 'tap' }, { in: 'board' })
+  await clock.settle()
+  expect(JSON.stringify(await ui.drawn())).not.toContain('Süren bitti')
+  await ui.post({ t: 'tap' }, { in: 'board' })
+  await clock.settle()
+  expect(JSON.stringify(await ui.drawn())).toContain('Süren bitti')
   await ui.unmount()
 })
 

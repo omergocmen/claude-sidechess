@@ -237,9 +237,9 @@ export function chooseMove(pos: Position, profile: BotProfile, rand: () => numbe
  * ms: quick in the opening, now and then a long think, quicker the shorter
  * the game. The search's own time is inside it. */
 export function thinkTime(ply: number, legalCount: number, rand: () => number = Math.random, tc = 5): number {
-  const pace = tc === 1 ? 0.4 : tc === 10 ? 1.5 : 1
-  let ms = ply < 10 ? 300 + rand() * 900 : 500 + Math.min(legalCount, 40) * 25 + rand() * 1500
-  if (ply >= 10 && rand() < 0.1) ms *= 2
+  const pace = tc === 1 ? 0.45 : tc === 10 ? 1.5 : 1
+  let ms = ply < 10 ? 250 + rand() * 550 : 350 + Math.min(legalCount, 40) * 12 + rand() * 900
+  if (ply >= 10 && rand() < 0.08) ms *= 2.2
   return Math.round(ms * pace)
 }
 

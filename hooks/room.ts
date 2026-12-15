@@ -251,7 +251,7 @@ export function applyMsg(room: Room, msg: Msg): Room {
       if (!gameState(room).over || room.left) return room
       const votes = [...room.votes, msg.p]
       if (votes.length < 2) return { ...room, votes }
-      return { ...room, game: room.game + 1, moves: [], resigned: null, votes: [], rated: false, clock: [], flagged: null, sync: 0 }
+      return { ...room, game: room.game + 1, moves: [], resigned: null, votes: [], rated: false, clock: [], flagged: null, sync: 0, delta: null }
     }
     case 'leave': {
       if (msg.p === room.me || !sideOfPlayer(room, msg.p)) return room

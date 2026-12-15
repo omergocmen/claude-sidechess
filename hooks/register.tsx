@@ -6,7 +6,7 @@ import { type Side, legalMoves, materialOf, replay, sqName } from './chess.ts'
 import { moveLines, pairWidth } from './movelist.ts'
 import { PIECE_SETS, SOUND_PACKS, THEMES, cleanSettings, inkOf } from './style.ts'
 import { type Sound, soundAsset, soundOfSan } from './sounds.ts'
-import { bannerSvg, floatingPieceSvg, squareColor, squareSvg, tallSquareSvg } from './svgboard.ts'
+import { floatingPieceSvg, resultCardSvg, squareColor, squareSvg, tallSquareSvg } from './svgboard.ts'
 import { chooseMove, makeBotProfile, searchBudget, shouldResign, thinkTime } from './bot.ts'
 import {
   type Msg, type Room,
@@ -497,11 +497,14 @@ async function afterChange($: $) {
   const opp = opponent(room)
   let claimed = false
   if (gs.over && !room.rated && opp && side) {
+    const score = gs.winner === null ? 0.5 : gs.winner === side ? 1 : 0
+    const before = await loadProfile($)
+    const delta = elo(before.rating, opp.r, score, before.games) - before.rating
     await update($, roomAtom, r => {
       claimed = false
       if (!r || r.rated || r.game !== room.game || r.code !== room.code) return r
       claimed = true
-      return { ...r, rated: true }
+      return { ...r, rated: true, delta }
     })
   }
   if (claimed && opp && side) {
@@ -626,8 +629,6 @@ function scheduleBot($: $) {
         const mv: Extract<Msg, { t: 'move' }> = { v: 1, t: 'move', p: 'bot', g: now.game, n: now.moves.length, m: choice.uci }
         if (now.tc) mv.c = Math.max(0, Math.round(await timeLeft($, now, pos.turn)))
         await localMsg($, mv)
-        const after = gameState((await read($, roomAtom))!)
-        if (!after.over) $.ui.toast(`♟ ${now.bot.nick}: ${after.sans[after.sans.length - 1]} — sıra sende`)
       })()
     })
   })()
@@ -934,6 +935,14 @@ export const register: Register = on => {
   on('ui.message', async ($, e, next) => {
     const data = e.data as { t?: unknown; i?: unknown } | null
     const drag = e.data as { t?: unknown; i?: unknown; from?: unknown; x?: unknown; y?: unknown } | null
+    if (e.requestId === PANE && e.element === 'board' && drag && drag.t === 'tap') {
+      const room = await read($, roomAtom)
+      if (room && gameState(room).over) {
+        const key = `${room.code}:${room.game}`
+        await update($, uiAtom, u => ({ ...u, cardHidden: u.cardHidden === key ? '' : key }))
+      }
+      return next(e)
+    }
     if (e.requestId === PANE && e.element === 'board' && drag && (drag.t === 'down' || drag.t === 'over' || drag.t === 'up') && typeof drag.i === 'number') {
       const room = await read($, roomAtom)
       if (room) {
@@ -1323,6 +1332,19 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
     const lastSan = gs.sans[gs.sans.length - 1] ?? ''
     // A square is k columns by m rows: a row is about 2.6 columns tall, so
     // these pairs are near square. The board takes what the pane gives.
+    const card =
+      Svg && gs.over
+        ? resultCardSvg({
+            kind: gs.winner === null ? 'draw' : gs.winner === side ? 'win' : 'lose',
+            title: gs.winner === null ? 'Berabere' : gs.winner === side ? 'Kazandın' : 'Kaybettin',
+            sub: why.charAt(0).toLocaleUpperCase('tr') + why.slice(1),
+            me: { nick: profile.nick, rating: profile.rating, color: side },
+            opp: { nick: opp.nick, rating: opp.r, color: side === 'w' ? 'b' : 'w' },
+            delta: typeof room.delta === 'number' ? room.delta : null,
+            tc: room.tc ? `${room.tc} dakika` : 'Süresiz',
+            hint: 'Tahtayı görmek için tıkla',
+          })
+        : null
     const sizes: [number, number][] = [[13, 5], [10, 4], [8, 3], [5, 2]]
     const [k, m] = sizes.find(([kk]) => 8 * kk + 2 <= bodyColumns) ?? [5, 2]
     let svgBoard = null
@@ -1331,8 +1353,10 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
       // same markup until the next move, so a redraw does not replay it. The
       // clock is not read here: a drawing that reads it is drawn again as it
       // ticks, the whole board every second.
-      const fresh = settings.anim
       const last = gs.last
+      // A piece I put down by hand is already where it goes: only the
+      // opponent's lands with a drop.
+      const fresh = settings.anim && room.moves.length > 0 && moverOf(room.moves.length - 1) !== side
       const captured = !!last && room.moves.length > 0 && lastSan.includes('x')
       // A piece being dragged: it follows the pointer; a ghost stays on its
       // square and the square beneath is framed.
@@ -1355,6 +1379,10 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
       const quarter = (v: number) => Math.round(v * 4) / 4
       const liftDx = (quarter(px - (liftLeft + liftW / 2)) * 100) / liftW
       const liftDy = (quarter(py - (liftTop + liftH / 2)) * 2.6 * 100) / liftW
+      // The result card sits in the middle of the board, as chess.com's does.
+      const cardCols = Math.min(8 * k - 2, Math.round(8 * k * 0.88))
+      const cardLeft = Math.round((8 * k - cardCols) / 2)
+      const cardTop = Math.max(0, Math.round((8 * m - (cardCols * 330) / 640 / 2.6) / 2))
       const rows = ranks.map((r, row) => (
         <Box key={`r${r}`} flexDirection="row" height={m}>
           {files.map((f, col) => {
@@ -1395,6 +1423,11 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
         <Box flexDirection="column">
           <Box position="relative" flexDirection="column" width={8 * k} height={8 * m} flexShrink={0}>
             {rows}
+            {card && ui.cardHidden !== `${room.code}:${room.game}` ? (
+              <Box key="result" position="absolute" left={cardLeft} top={cardTop} width={cardCols} flexDirection="column">
+                <Svg key="result-card" source={card} alt={status} />
+              </Box>
+            ) : null}
             {dragging && draggedPiece ? (
               <Box
                 key="dragged"
@@ -1413,24 +1446,17 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
               </Box>
             ) : null}
             <Box position="absolute" top={0} left={0}>
-              <Client key="board" module="./overlay.tsx" width={8 * k} height={8 * m} props={{ interactive: myTurn, k, m }} />
+              <Client key="board" module="./overlay.tsx" width={8 * k} height={8 * m} props={{ interactive: myTurn, k, m, over: gs.over }} />
             </Box>
           </Box>
         </Box>
       )
     }
+    // Where the board is cells, the card goes above it.
     const banner =
-      Svg && gs.over ? (
+      card && Svg && !svgBoard ? (
         <Box width={8 * k}>
-          <Svg
-            source={bannerSvg(
-              gs.winner === null ? 'draw' : gs.winner === side ? 'win' : 'lose',
-              gs.winner === null ? 'Berabere' : gs.winner === side ? 'Kazandın!' : 'Kaybettin',
-              why,
-              560,
-            )}
-            alt={status}
-          />
+          <Svg source={card} alt={status} />
         </Box>
       ) : null
     // chess.com's bars: who, their colour, what they took and by how much
