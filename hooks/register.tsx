@@ -2,8 +2,10 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Leader, Profile, Settings, Ui } from '../types'
-import { type Side, legalMoves, replay, sqName } from './chess.ts'
-import { PIECE_SETS, THEMES, cleanSettings, inkOf } from './style.ts'
+import { type Side, legalMoves, materialOf, replay, sqName } from './chess.ts'
+import { moveLines, pairWidth } from './movelist.ts'
+import { PIECE_SETS, SOUND_PACKS, THEMES, cleanSettings, inkOf } from './style.ts'
+import { type Sound, soundAsset, soundOfSan } from './sounds.ts'
 import { bannerSvg, squareSvg, tallSquareSvg } from './svgboard.ts'
 import { chooseMove, makeBotProfile, shouldResign, thinkTime } from './bot.ts'
 import {
@@ -30,7 +32,7 @@ const KEEP_ROOM_MS = 11 * 60 * 60 * 1000
 const roomAtom = atom({ plugin: 'sidechess', key: 'room' } as const, null, { shape: 'room-1' })
 const UI0: Ui = { selected: -1, promo: null, busy: '', error: '', resumable: null, view: 'lobby', leaders: [], leadersState: 'idle', leaderMe: null }
 const uiAtom = atom({ plugin: 'sidechess', key: 'ui' } as const, UI0, { shape: 'ui-2' })
-const settingsAtom = atom({ plugin: 'sidechess', key: 'settings' } as const, cleanSettings(null), { shape: 'settings-1' })
+const settingsAtom = atom({ plugin: 'sidechess', key: 'settings' } as const, cleanSettings(null), { shape: 'settings-2' })
 const profileAtom = atom({ plugin: 'sidechess', key: 'profile' } as const, null, { shape: 'profile-1' })
 
 // Module variables are only bookkeeping for timers; a reload starts them
@@ -81,7 +83,11 @@ async function saveSettings($: $, change: Partial<Settings>) {
   await $.store.set('settings', next)
 }
 
-type Sound = 'move' | 'capture' | 'check' | 'select' | 'start' | 'found' | 'win' | 'lose' | 'draw'
+/** A pack chosen in the settings: kept, and heard at once. */
+async function choosePack($: $, pack: Settings['pack']) {
+  await saveSettings($, { pack })
+  await sfx($, 'move', pack)
+}
 
 // On Windows the engine plays no clip in the app, so a small PowerShell
 // player started once plays them: it reads the queue file and plays the newest.
@@ -117,16 +123,19 @@ async function startPlayer($: $) {
   }
 }
 
-async function sfx($: $, name: Sound) {
-  if (!(cleanSettings(await read($, settingsAtom))).sound) return
+async function sfx($: $, name: Sound, only?: Settings['pack']) {
+  const settings = cleanSettings(await read($, settingsAtom))
+  if (!settings.sound) return
+  const pack = only ?? settings.pack
   if (!player) await startPlayer($)
   if (player && player !== 'none') {
+    // The Windows player has every pack loaded; the line names pack and sound.
     soundSeq++
-    await $.fs.write(player.queue, `${soundSeq} ${name}`).catch(() => undefined)
+    await $.fs.write(player.queue, `${soundSeq} ${pack}/${name}`).catch(() => undefined)
     return
   }
   // Where nothing can play a clip, there is simply no sound.
-  void $.audio.play({ asset: `sounds/${name}.wav` }).catch(() => undefined)
+  void $.audio.play({ asset: soundAsset(pack, name) }).catch(() => undefined)
 }
 
 // What the last sound was for, so each move, start and result sounds once.
@@ -157,8 +166,7 @@ async function soundFor($: $, room: Room | null) {
     return sfx($, gs.winner === null ? 'draw' : gs.winner === side ? 'win' : 'lose')
   }
   if (now.plies > was.plies) {
-    const san = gs.sans[gs.sans.length - 1] ?? ''
-    return sfx($, /[+#]/.test(san) ? 'check' : san.includes('x') ? 'capture' : 'move')
+    return sfx($, soundOfSan(gs.sans[gs.sans.length - 1] ?? ''))
   }
 }
 
@@ -216,12 +224,26 @@ async function reportResult($: $, room: Room, result: 'win' | 'loss' | 'draw') {
 
 // ---------- room state ----------
 
+// Saves go out one after another, behind the drawing: the board and the
+// move's sound never wait for the disk.
+let saving: Promise<unknown> = Promise.resolve()
+
 async function setRoom($: $, room: Room | null) {
   await update($, roomAtom, () => room)
-  await $.store.set('room', room ? { room, savedAt: await $.clock.now() } : null)
+  const savedAt = await $.clock.now()
+  saving = saving.then(() => $.store.set('room', room ? { room, savedAt } : null)).catch(() => undefined)
 }
 
-const setUi = ($: $, change: Partial<Ui>) => update($, uiAtom, u => ({ ...u, ...change }))
+/** Changes the view state; a change that changes nothing writes nothing, so
+ * nothing is drawn again for it. */
+async function setUi($: $, change: Partial<Ui>) {
+  const now = await read($, uiAtom)
+  if ((Object.keys(change) as (keyof Ui)[]).every(k => sameValue(now[k], change[k]))) return now
+  return update($, uiAtom, u => ({ ...u, ...change }))
+}
+
+const sameValue = (a: unknown, b: unknown): boolean =>
+  a === b || (a == null && b == null) || (a != null && b != null && typeof a === 'object' && typeof b === 'object' && JSON.stringify(a) === JSON.stringify(b))
 
 // ---------- network ----------
 
@@ -560,7 +582,7 @@ async function sendMove($: $, uci: string) {
   const next = applyMsg(room, msg)
   if (next === room) return
   await setRoom($, next)
-  await setUi($, { selected: -1, promo: null })
+  await setUi($, { selected: -1, promo: null, hold: null })
   await afterChange($)
   if (room.mode === 'online') {
     if (!(await publish($, topicOf(room.code), msg))) {
@@ -596,8 +618,8 @@ async function pressSquare($: $, sq: number) {
       return
     }
   }
-  if (mine && ui.selected !== sq) await sfx($, 'select')
   await setUi($, { selected: mine && ui.selected !== sq ? sq : -1, promo: null, error: '' })
+  if (mine && ui.selected !== sq) await sfx($, 'select')
 }
 
 /** The pointer went down on a square: move there, or pick up a piece. */
@@ -620,8 +642,8 @@ async function pointerDown($: $, sq: number) {
   }
   const piece = gs.pos.board[sq] ?? null
   const mine = piece !== null && (piece === piece.toUpperCase() ? 'w' : 'b') === side
-  if (mine && ui.selected !== sq) await sfx($, 'select')
   await setUi($, { selected: mine ? sq : -1, promo: null, error: '' })
+  if (mine && ui.selected !== sq) await sfx($, 'select')
 }
 
 /** The pointer moved while a piece is held: the square beneath it. */
@@ -634,16 +656,17 @@ async function pointerOver($: $, sq: number, from: number) {
 
 /** The pointer came up: a piece dragged from `from` is dropped on `sq`. */
 async function pointerUp($: $, sq: number, from: number) {
-  await setUi($, { hold: null })
   const room = await read($, roomAtom)
-  if (!room || sq < 0 || from < 0 || sq === from) return
-  const gs = gameState(room)
-  const side = mySide(room)
-  if (gs.over || !side || gs.pos.turn !== side) return
-  if (!legalMoves(gs.pos).some(m => m.from === from && m.to === sq)) return
-  // Validated from the drop itself: the press that picked it up may not have landed yet.
-  await setUi($, { selected: from, promo: null })
-  await pressSquare($, sq)
+  const gs = room ? gameState(room) : null
+  const side = room ? mySide(room) : null
+  const ok = !!gs && !gs.over && !!side && gs.pos.turn === side && sq >= 0 && from >= 0 && sq !== from
+  const options = ok && gs ? legalMoves(gs.pos).filter(m => m.from === from && m.to === sq) : []
+  const only = options.length === 1 ? options[0] : undefined
+  // Validated from the drop itself: the press that picked it up may not have
+  // landed yet. A plain move goes at once; a pawn on the last rank asks first.
+  if (only) await sendMove($, sqName(only.from) + sqName(only.to))
+  else if (options.length > 1) await setUi($, { hold: null, selected: from, promo: { from, to: sq }, error: '' })
+  else await setUi($, { hold: null })
 }
 
 async function resign($: $) {
@@ -838,6 +861,13 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
               options={(Object.keys(PIECE_SETS) as Settings['pieces'][]).map(k => ({ value: k, label: PIECE_SETS[k].name }))}
               onSelect={v => saveSettings($, { pieces: v as Settings['pieces'] })}
             />
+            <Select
+              key="pack"
+              label="Ses paketi"
+              value={settings.pack}
+              options={(Object.keys(SOUND_PACKS) as Settings['pack'][]).map(k => ({ value: k, label: SOUND_PACKS[k].name }))}
+              onSelect={v => choosePack($, v as Settings['pack'])}
+            />
             </Box>
           ) : (
             <Box flexDirection="row" gap={1}>
@@ -846,6 +876,9 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
               </Button>
               <Button key="pieces" onPress={() => saveSettings($, { pieces: nextOf(Object.keys(PIECE_SETS) as Settings['pieces'][], settings.pieces) })}>
                 {`Taşlar: ${pieceSet.name} ›`}
+              </Button>
+              <Button key="pack" onPress={() => choosePack($, nextOf(Object.keys(SOUND_PACKS) as Settings['pack'][], settings.pack))}>
+                {`Ses: ${SOUND_PACKS[settings.pack].name} ›`}
               </Button>
             </Box>
           )}
@@ -1024,7 +1057,8 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
     // The last move, square by square along its line, for the slide.
     let anim: { key: string; path: number[]; g: string; fg: string; cap: string; capFg: string; capture: boolean } | null = null
     const last = gs.last
-    if (last && room.moves.length > 0) {
+    // Only the terminal's cell board slides the last move.
+    if (cellBoard && last && room.moves.length > 0) {
       const fr = last.from >> 3, ff = last.from & 7, tr = last.to >> 3, tf = last.to & 7
       const dr = Math.sign(tr - fr), df = Math.sign(tf - ff)
       const straight = fr === tr || ff === tf || Math.abs(tr - fr) === Math.abs(tf - ff)
@@ -1088,14 +1122,6 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
       status = gs.winner === null ? `Berabere (${why}).` : gs.winner === side ? `Kazandın! (${why})` : `Kaybettin (${why}).`
     } else if (myTurn) status = gs.outcome.over === false && gs.outcome.check ? 'Şah! Sıra sende.' : 'Sıra sende.'
     else status = `${opp.nick} düşünüyor…`
-
-    const sans = gs.sans
-    const movesText: string[] = []
-    for (let i = Math.max(0, sans.length - 16); i < sans.length; i++) {
-      if (i % 2 === 0) movesText.push(`${i / 2 + 1}. ${sans[i]}`)
-      else if (i === Math.max(0, sans.length - 16)) movesText.push(`${(i + 1) / 2}… ${sans[i]}`)
-      else movesText[movesText.length - 1] += ` ${sans[i]}`
-    }
 
     const promo = ui.promo
     const pieceStyle = settings.pieces === 'harf' ? 'letter' : settings.pieces === 'cizgi' ? 'flat' : 'staunton'
@@ -1175,20 +1201,77 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
           />
         </Box>
       ) : null
-    const playerBar = (nick: string, rating: number, color: string, turn: boolean) => (
-      <Box flexDirection="row" justifyContent="space-between" width={Svg ? 8 * k : undefined} paddingY={0}>
-        <Text>
-          <Text bold>{nick}</Text>
-          <Text dimColor> ({rating}) · {color}</Text>
-        </Text>
-        {turn && !gs.over ? <Text bold color="green">● hamle sırası</Text> : <Text> </Text>}
+    // chess.com's bars: who, their colour, what they took and by how much
+    // they lead, and on the right a box that lights while they are to move.
+    const material = materialOf(gs.pos.board)
+    const barWidth = Svg ? 8 * k : undefined
+    const playerBar = (key: string, nick: string, rating: number, color: Side) => {
+      const took = color === 'w' ? material.byWhite : material.byBlack
+      const lead = color === 'w' ? material.lead : -material.lead
+      const turn = !gs.over && gs.pos.turn === color
+      const name = color === 'w' ? 'Beyaz' : 'Siyah'
+      return (
+        <Box key={key} flexDirection="row" justifyContent="space-between" alignItems="center" width={barWidth}>
+          <Box flexDirection="row" gap={1} alignItems="center">
+            {Svg ? (
+              <Box width={4} height={2} justifyContent="center" alignItems="center" backgroundColor={color === 'w' ? '#EEEED2' : '#3C3A37'}>
+                <Text size="heading" color={color === 'w' ? '#3C3A37' : '#EEEED2'}>♚</Text>
+              </Box>
+            ) : null}
+            <Box flexDirection="column">
+              <Text>
+                <Text bold>{nick}</Text>
+                <Text dimColor> ({rating})</Text>
+              </Text>
+              {Svg || took.length ? (
+                <Text dimColor>
+                  {took.map(p => GLYPH[p]).join('') || ' '}
+                  {lead > 0 ? ` +${lead}` : ''}
+                </Text>
+              ) : null}
+            </Box>
+          </Box>
+          <Box paddingX={1} backgroundColor={turn ? '#EEEED2' : undefined}>
+            <Text bold={turn} color={turn ? '#262421' : undefined} dimColor={!turn}>
+              {turn ? `● ${name}` : name}
+            </Text>
+          </Box>
+        </Box>
+      )
+    }
+    const listWidth = Svg ? 8 * k : bodyColumns - 2
+    const lines = moveLines(gs.sans, Math.floor((listWidth + 2) / (pairWidth(gs.sans.length) + 2)), Svg ? 4 : 3)
+    const moveList = lines.length ? (
+      <Box key="moves" flexDirection="column" width={barWidth}>
+        {lines.map((segs, i) => (
+          <Text key={`ml${i}`} mono dimColor={i < lines.length - 1}>
+            {segs.map((s, j) => (s.last ? <Text key={`l${j}`} bold inverse>{s.t}</Text> : s.t))}
+          </Text>
+        ))}
+      </Box>
+    ) : null
+    const buttons = gs.over ? (
+      <Box key="actions" flexDirection="row" gap={1}>
+        {room.left ? null : (
+          <Button key="rematch" variant="primary" onPress={() => rematch($)}>
+            {room.votes.includes(room.me) ? 'Rövanş bekleniyor…' : room.votes.length ? 'Rövanşı kabul et' : 'Rövanş'}
+          </Button>
+        )}
+        <Button key="quick-again" onPress={() => leave($).then(() => quickMatch($))}>Yeni rakip</Button>
+        <Button key="lobby" onPress={() => leave($)}>Lobi</Button>
+      </Box>
+    ) : (
+      <Box key="actions" flexDirection="row" gap={1}>
+        <Button key="resign" onPress={() => resign($)}>Teslim ol</Button>
+        <Button key="leave" onPress={() => leave($)}>Çık</Button>
       </Box>
     )
 
     return (
       <Box flexDirection="column" gap={1}>
-        {playerBar(opp.nick, opp.r, side === 'w' ? 'siyah' : 'beyaz', !myTurn)}
         {banner}
+        <Box flexDirection="column" gap="xs">
+        {playerBar('bar-top', opp.nick, opp.r, side === 'w' ? 'b' : 'w')}
         {svgBoard ?? (cellBoard && Client ? (
           <Box marginY={1}>
             <Client key="board" module="./board.tsx" props={boardProps} />
@@ -1215,7 +1298,8 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
           </Box>
         </Box>
         ))}
-        {playerBar(profile.nick, profile.rating, side === 'w' ? 'beyaz' : 'siyah', myTurn)}
+        {playerBar('bar-bottom', profile.nick, profile.rating, side)}
+        </Box>
         <Text bold={myTurn || gs.over}>{status}</Text>
         {promo ? (
           <Box flexDirection="row" gap={1}>
@@ -1227,27 +1311,10 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
             ))}
           </Box>
         ) : null}
-        {movesText.length ? <Text dimColor wrap="wrap">{movesText.join('  ')}</Text> : null}
+        {buttons}
+        {moveList}
         {room.note ? <Text dimColor>{room.note}</Text> : null}
         {errorRow}
-        <Box flexDirection="row" gap={1}>
-          {gs.over ? (
-            <>
-              {!room.left ? (
-                <Button key="rematch" variant="primary" onPress={() => rematch($)}>
-                  {room.votes.includes(room.me) ? 'Rövanş bekleniyor…' : room.votes.length ? 'Rövanşı kabul et' : 'Rövanş'}
-                </Button>
-              ) : null}
-              <Button key="quick-again" onPress={() => leave($).then(() => quickMatch($))}>Yeni rakip</Button>
-              <Button key="lobby" onPress={() => leave($)}>Lobi</Button>
-            </>
-          ) : (
-            <>
-              <Button key="resign" onPress={() => resign($)}>Teslim ol</Button>
-              <Button key="leave" onPress={() => leave($)}>Çık</Button>
-            </>
-          )}
-        </Box>
       </Box>
     )
   }
