@@ -1,8 +1,11 @@
 {
   "name": "sidechess",
-  "version": "0.1.0",
-  "description": "Claude kod yazarken yan panelde online satranç: hızlı eşleşme, oda kodu, rakip yoksa puanına yakın bot.",
+  "version": "1.0.0",
+  "description": "Claude Sidechess (Claude Chess): Claude Code çalışırken yan panelde online satranç. Hızlı eşleşme, oda kodu, Elo, sürükle-bırak, gerçek ahşap taş sesleri.",
   "types": "./types/index.d.ts",
   "license": "MIT",
-  "author": { "name": "Ömer" }
+  "author": { "name": "omergocmen" },
+  "homepage": "https://github.com/omergocmen/claude-sidechess",
+  "repository": "https://github.com/omergocmen/claude-sidechess",
+  "keywords": ["chess", "satranç", "claude-code", "claude-chess", "multiplayer", "game", "mod"]
 }

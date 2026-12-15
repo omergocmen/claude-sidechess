@@ -1,23 +1,79 @@
-# sidechess — Claude Chess
+# Claude Sidechess ♟ Claude Code için satranç eklentisi
 
-Claude kod yazarken, sohbetin yanındaki panelde online satranç.
+**Claude kod yazarken sen satranç oyna.** Claude Sidechess (Claude Chess), [Claude Code](https://claude.com/claude-code) için bir eklenti (mod): `/chess` yazınca sohbetin yanında bir panel açılır ve gerçek rakiplere karşı online satranç oynarsın. Claude bir görevi bitirene kadar beklemek yerine bir oyun at.
 
-- `/chess` paneli açar.
-- **⚡ Hızlı eşleş:** ortak lobide bekleyen biri varsa (puanı sana en yakın olan) onunla eşleşirsin; birkaç saniyelik aramada puanına yakın bekleyen biri yoksa, puanına yakın ve kendi oyun stili olan bir rakip oyuna girer.
-- **Arkadaşla oyna:** 6 karakterlik oda kodu üretir; arkadaşın `/chess` açıp kodu girer.
-- Elo puanı, galibiyet/mağlubiyet/beraberlik ve takma ad oturumlar arasında saklanır.
-- Rakip hamle yapınca bildirim gelir, durum satırında sıra gösterilir; rövanşta renkler değişir.
+![Claude Sidechess: Claude Code yan panelinde satranç tahtası, sürüklenen at](docs/board.png)
 
-Hamleler ücretsiz, herkese açık [ntfy.sh](https://ntfy.sh) üzerinden taşınır: oda kodunu bilen hamleleri görebilir. Mesajlarda yalnızca rastgele bir oyuncu kimliği, takma ad, puan ve hamleler bulunur. Gelen her mesaj doğrulanır; kuraldışı ya da sırası olmayan hamleler yok sayılır.
+## Kurulum
 
-**Sıralama:** Online maçların sonucu, modun sahibinin çalıştırdığı küçük bir sıralama sunucusuna (`server/leaderboard.js`) gönderilir: rastgele bir kimlik, takma ad ve sonuç (kazandı/kaybetti/berabere). Bir maç ancak iki oyuncu da aynı sonucu bildirirse sayılır ve puanı sunucu hesaplar. Aynı ağdan (aynı IP) oynanan maçlar sıralamaya sayılmaz. Bağlantı şimdilik düz HTTP'dir.
+Claude Code'u terminalde açıp şunu yaz:
 
-**Özelleştirme:** ⚙ Ayarlar'dan 6 tahta teması (Ahşap, Turnuva, Okyanus, Neon, Gece, Mermer), 3 taş stili, ses ve efektler açılıp kapatılabilir.
+```
+/plugin install sidechess --marketplace omergocmen/claude-sidechess
+```
 
-**Sesler:** Ahşap tahtada ahşap taşların gerçek kayıtlarından üç paket (A Turnuva, B Kulüp, C Derin) ve eski sesler. Paketi ⚙ Ayarlar → Ses paketi'nden seç; dinlemek için `sounds/packs/preview.html` dosyasını tarayıcıda aç. Tüm kaynaklar Creative Commons 0 (kamu malı): `sounds/packs/LICENSES.md`. Sesleri yeniden üretmek için `tools/sesler/`.
+"Add marketplace?" sorusuna `y` de, kapsam olarak ilk seçeneği (kullanıcı) Enter ile seç. Sonra `/chess` yaz.
 
-### Kendi sıralama sunucunu kurmak
+Kabuktan tek satırda:
 
-`server/` klasörünü bir Linux sunucuya kopyalayıp root olarak `bash install.sh` çalıştır: Node.js'i (gerekirse) kurar, `sidechess` adında bir systemd servisi açar ve 8787 portunu dinler. Sonra `hooks/register.tsx` içindeki `LEADERS` adresini kendi sunucuna çevir.
+```
+claude plugin install sidechess --marketplace omergocmen/claude-sidechess
+```
 
-Satranç kuralları (rok, geçerken alma, terfi, mat, pat, 50 hamle, üç tekrar, yetersiz taş) perft testleriyle doğrulanmıştır.
+**Claude masaüstü uygulamasında** (`/plugin` çalışmıyorsa): mesaj kutusunun yanındaki **+** → **Plugins** → **Add marketplace** → `omergocmen/claude-sidechess` → **Add plugin**. Terminalden kurulan eklenti masaüstü uygulamasının Code sekmesinde de çalışır.
+
+## Özellikler
+
+- **Hızlı eşleş:** Lobide bekleyen, puanı sana en yakın oyuncuyla saniyeler içinde eşleşirsin. Kimse yoksa puanına yakın, kendi oyun stili olan bir rakip oyuna girer; bekleme yok.
+- **Arkadaşla oyna:** 6 karakterlik oda kodu üretilir, arkadaşın `/chess` açıp kodu girer.
+- **Sürükle-bırak:** Taşı tut, imleçle birlikte gelir, bırak. İstersen tıkla-tıkla da oynarsın. Gidebileceği kareler noktayla gösterilir.
+- **Gerçek satranç sesleri:** Ahşap tahtada ahşap taşların gerçek kayıtları: hamle, taş alma, şah, rok, terfi, geçersiz hamle, oyun başı ve sonu. Hepsi ücretsiz ve Creative Commons 0.
+- **Elo puanı ve sıralama:** Puan, galibiyet/mağlubiyet/beraberlik ve takma ad saklanır; online maçlar ortak sıralamaya yazılır.
+- **chess.com tarzı ekran:** Oyuncu çubukları, alınan taşlar ve malzeme farkı, numaralı hamle listesi, son hamle ve şah vurgusu.
+- **Temalar:** 6 tahta teması (Ahşap, Turnuva, Okyanus, Neon, Gece, Mermer), 3 taş stili, ses ve efekt ayarları.
+- **Tam kurallar:** Rok, geçerken alma, terfi, mat, pat, 50 hamle, üç tekrar, yetersiz taş; perft testleriyle doğrulandı.
+- **Her yerde:** Claude Code masaüstü uygulaması, terminal, VS Code ve mobil.
+
+## Nasıl çalışır, gizlilik
+
+Hamleler ücretsiz ve herkese açık [ntfy.sh](https://ntfy.sh) üzerinden taşınır: oda kodunu bilen hamleleri görebilir. Mesajlarda yalnızca rastgele bir oyuncu kimliği, takma ad, puan ve hamleler bulunur. Gelen her mesaj doğrulanır; kuraldışı ya da sırası gelmemiş hamleler yok sayılır.
+
+**Sıralama:** Online maçların sonucu küçük bir sıralama sunucusuna (`server/leaderboard.js`) gönderilir: rastgele bir kimlik, takma ad ve sonuç. Bir maç ancak iki oyuncu da aynı sonucu bildirirse sayılır ve puanı sunucu hesaplar; aynı IP'den oynanan maçlar sayılmaz. Bağlantı şimdilik düz HTTP'dir. Sunucuya ulaşılamazsa oyun etkilenmez, yalnızca sıralama görünmez.
+
+**Kendi sıralama sunucun:** `server/` klasörünü bir Linux sunucuya kopyalayıp root olarak `bash install.sh` çalıştır (Node.js'i gerekirse kurar, 8787 portunda `sidechess` adlı bir systemd servisi açar). Sonra `hooks/register.tsx` içindeki `LEADERS` adresini kendi sunucuna çevir.
+
+## Sesler ve lisanslar
+
+Varsayılan paket, 112 ücretsiz varyant arasından kulakla seçildi. Ayarlar → Ses paketi'nden B (Kulüp), C (Derin) ya da Eski paketlerine geçebilirsin; dinlemek için `sounds/packs/preview.html`. Her sesin kaynağı, yapanı ve kesilen aralığı `sounds/packs/LICENSES.md` dosyasında. chess.com ya da lichess sesleri kullanılmadı.
+
+Windows'ta sesler modun kendi küçük PowerShell oynatıcısıyla (`sounds/player.ps1`) çalınır; macOS ve Linux'ta Claude Code'un ses çalıcısı kullanılır.
+
+## Geliştirme
+
+```
+claude plugin validate .
+claude plugin test .
+```
+
+---
+
+## English
+
+**Claude Sidechess** (Claude Chess) is a free, open-source chess plugin for **Claude Code**. Type `/chess` and a side panel opens next to the chat, so you can play **online multiplayer chess while Claude is coding**.
+
+- **Quick match** pairs you with the waiting player closest to your Elo rating within seconds; private games with a 6-character room code.
+- **Drag-and-drop** pieces that follow your cursor, legal-move hints, chess.com-style player bars, captured pieces and move list.
+- **Real wooden chess sounds** (move, capture, check, castle, promotion, illegal move), all CC0 / public domain.
+- Elo rating, leaderboard, 6 board themes, 3 piece styles; works in the Claude desktop app, terminal, VS Code and mobile.
+
+Install from a Claude Code terminal session:
+
+```
+/plugin install sidechess --marketplace omergocmen/claude-sidechess
+```
+
+Keywords: Claude Code plugin, Claude Code mod, Claude chess, chess in Claude Code, play chess while coding, Anthropic Claude, multiplayer chess, satranç.
+
+## Lisans
+
+Kod MIT. Sesler Creative Commons 0 (ayrıntı `sounds/packs/LICENSES.md`).
