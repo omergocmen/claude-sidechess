@@ -543,7 +543,7 @@ test('a timed game against the stand-in: the clock shows, my time runs out, I lo
   // Now I sit on my hands for a minute.
   for (let i = 0; i < 62; i++) await clock.advance(1000)
   expect(await ui.find({ type: 'Text', text: /Kaybettin/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /süre bitti/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /süren bitti/ })).toBeDefined()
   expect(played).toContain('sounds/packs/A/lose.wav')
   await ui.unmount()
 })

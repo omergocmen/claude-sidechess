@@ -3,7 +3,7 @@
 
 import {
   type Move, type Position, type Side,
-  inCheck, kingSq, legalMoves, makeMove, other, sideOf, toUci,
+  inCheck, kingSq, legalMoves, makeMove, noisyMoves, other, sideOf, toUci,
 } from './chess.ts'
 import type { BotProfile, Style } from '../types'
 
@@ -126,7 +126,14 @@ export function evaluate(pos: Position, style: Style): number {
 
 const MATE = 100000
 
-type Search = { nodes: number; limit: number; style: Style }
+type Search = { nodes: number; limit: number; style: Style; deadline: number; stop: boolean }
+
+/** Counts a node; past the deadline the search winds down. The search runs
+ * on the mod's only thread, so it must never hold it for long. */
+function visit(s: Search) {
+  s.nodes++
+  if ((s.nodes & 15) === 0 && Date.now() > s.deadline) s.stop = true
+}
 
 function ordered(moves: Move[]): Move[] {
   return moves
@@ -136,12 +143,13 @@ function ordered(moves: Move[]): Move[] {
 }
 
 function quiesce(pos: Position, alpha: number, beta: number, s: Search, depth: number): number {
-  s.nodes++
+  visit(s)
   const stand = evaluate(pos, s.style)
-  if (depth <= 0 || s.nodes > s.limit) return stand
+  if (depth <= 0 || s.stop || s.nodes > s.limit) return stand
   if (stand >= beta) return stand
   if (stand > alpha) alpha = stand
-  for (const m of ordered(legalMoves(pos).filter(x => x.captured || x.promo))) {
+  for (const m of ordered(noisyMoves(pos))) {
+    if (s.stop) break
     const v = -quiesce(makeMove(pos, m), -beta, -alpha, s, depth - 1)
     if (v >= beta) return v
     if (v > alpha) alpha = v
@@ -150,10 +158,15 @@ function quiesce(pos: Position, alpha: number, beta: number, s: Search, depth: n
 }
 
 function negamax(pos: Position, depth: number, alpha: number, beta: number, s: Search, qDepth: number, ply: number): number {
-  s.nodes++
+  visit(s)
+  if (depth <= 0 || s.stop || s.nodes > s.limit) {
+    // A leaf: its moves are made only when it is in check, to see a mate.
+    // Making them all, every leaf, was most of the search's time.
+    if (inCheck(pos) && legalMoves(pos).length === 0) return -MATE + ply
+    return qDepth > 0 && !s.stop ? quiesce(pos, alpha, beta, s, qDepth) : evaluate(pos, s.style)
+  }
   const moves = legalMoves(pos)
   if (moves.length === 0) return inCheck(pos) ? -MATE + ply : 0
-  if (depth <= 0 || s.nodes > s.limit) return qDepth > 0 ? quiesce(pos, alpha, beta, s, qDepth) : evaluate(pos, s.style)
   let best = -Infinity
   for (const m of ordered(moves)) {
     const v = -negamax(makeMove(pos, m), depth - 1, -beta, -alpha, s, qDepth, ply + 1)
@@ -182,16 +195,25 @@ export type BotChoice = { uci: string; eval: number }
  * `eval` is the bot's own view of the position after its best line, in
  * centipawns for the bot.
  */
-export function chooseMove(pos: Position, profile: BotProfile, rand: () => number = Math.random): BotChoice | null {
+export function chooseMove(pos: Position, profile: BotProfile, rand: () => number = Math.random, budgetMs = Infinity): BotChoice | null {
   const moves = legalMoves(pos)
   if (moves.length === 0) return null
   const st = strengthFor(profile.rating)
-  const s: Search = { nodes: 0, limit: st.limit, style: profile.style }
-  const scored = ordered(moves).map(m => ({
-    m,
-    v: -negamax(makeMove(pos, m), st.depth - 1, -Infinity, Infinity, s, st.qDepth, 1),
-  }))
-  scored.sort((a, b) => b.v - a.v)
+  const s: Search = { nodes: 0, limit: st.limit, style: profile.style, deadline: Date.now() + budgetMs, stop: false }
+  // Deeper and deeper; when the time is up the last depth searched whole stands.
+  let scored = ordered(moves).map(m => ({ m, v: 0 }))
+  for (let depth = 1; depth <= st.depth; depth++) {
+    s.nodes = 0
+    const next: { m: Move; v: number }[] = []
+    for (const x of scored) {
+      const v = -negamax(makeMove(pos, x.m), depth - 1, -Infinity, Infinity, s, st.qDepth, 1)
+      if (s.stop && depth > 1) break
+      next.push({ m: x.m, v })
+    }
+    if (next.length < scored.length) break
+    scored = next.sort((a, b) => b.v - a.v)
+    if (s.stop) break
+  }
   const best = scored[0]!
   // Style flavours on top of the search.
   const flavoured = scored.map(x => {
@@ -211,12 +233,18 @@ export function chooseMove(pos: Position, profile: BotProfile, rand: () => numbe
   return { uci: toUci(pick.m), eval: best.v }
 }
 
-/** How long a human of this kind might think, in ms. */
-export function thinkTime(ply: number, legalCount: number, rand: () => number = Math.random): number {
-  if (ply < 4) return 900 + rand() * 1800
-  const base = 1600 + Math.min(legalCount, 40) * 90
-  return Math.round(base + rand() * 5200)
+/** How long a human might think over a move in a game of `tc` minutes, in
+ * ms: quick in the opening, now and then a long think, quicker the shorter
+ * the game. The search's own time is inside it. */
+export function thinkTime(ply: number, legalCount: number, rand: () => number = Math.random, tc = 5): number {
+  const pace = tc === 1 ? 0.4 : tc === 10 ? 1.5 : 1
+  let ms = ply < 10 ? 300 + rand() * 900 : 500 + Math.min(legalCount, 40) * 25 + rand() * 1500
+  if (ply >= 10 && rand() < 0.1) ms *= 2
+  return Math.round(ms * pace)
 }
+
+/** How long the search may hold the thread in a game of `tc` minutes, in ms. */
+export const searchBudget = (tc: number) => (tc === 1 ? 90 : tc === 10 ? 300 : 180)
 
 const FIRST = [
   'kerem', 'mert', 'emre', 'burak', 'can', 'deniz', 'ece', 'selin', 'zeynep', 'onur', 'baris', 'yigit',

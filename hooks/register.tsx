@@ -7,7 +7,7 @@ import { moveLines, pairWidth } from './movelist.ts'
 import { PIECE_SETS, SOUND_PACKS, THEMES, cleanSettings, inkOf } from './style.ts'
 import { type Sound, soundAsset, soundOfSan } from './sounds.ts'
 import { bannerSvg, floatingPieceSvg, squareColor, squareSvg, tallSquareSvg } from './svgboard.ts'
-import { chooseMove, makeBotProfile, shouldResign, thinkTime } from './bot.ts'
+import { chooseMove, makeBotProfile, searchBudget, shouldResign, thinkTime } from './bot.ts'
 import {
   type Msg, type Room,
   LOBBY_TOPIC, TIME_CONTROLS, applyMsg, clockState, elo, fixRoom, formatClock, gameState, isCode, makeCode, makeId,
@@ -597,18 +597,27 @@ function scheduleBot($: $) {
     botPending = true
     const token = ++botToken
     // A human's pace, quicker the shorter the game, and never past its clock.
-    const pace = room.tc === 1 ? 0.2 : room.tc === 5 ? 0.4 : 0.5
-    let wait = thinkTime(room.moves.length, legalMoves(gs.pos).length) * pace
+    let wait = thinkTime(room.moves.length, legalMoves(gs.pos).length, Math.random, room.tc || 5)
     if (room.tc) wait = Math.min(wait, Math.max(150, (await timeLeft($, room, gs.pos.turn)) / 25))
-    $.clock.after(wait, () => {
+    // A moment first, so the move just made is drawn and heard; then the
+    // search, held to its budget; then the rest of the thinking time.
+    $.clock.after(60, () => {
       void (async () => {
-        botPending = false
-        if (token !== botToken) return
-        const now = await read($, roomAtom)
-        if (!now || now.mode !== 'bot' || !now.bot || now.game !== room.game || now.moves.length !== room.moves.length) return
+        const fresh = async () => {
+          const now = await read($, roomAtom)
+          return token === botToken && now && now.mode === 'bot' && now.bot && now.game === room.game && now.moves.length === room.moves.length ? now : null
+        }
+        const now = await fresh()
+        if (!now?.bot) {
+          botPending = false
+          return
+        }
         const pos = gameState(now).pos
-        const choice = chooseMove(pos, now.bot)
-        if (!choice) return
+        const began = Date.now()
+        const choice = chooseMove(pos, now.bot, Math.random, searchBudget(now.tc || 5))
+        await $.clock.sleep(Math.max(0, wait - 60 - (Date.now() - began)))
+        botPending = false
+        if (!choice || !(await fresh())) return
         if (shouldResign(choice.eval, now.moves.length)) {
           $.ui.toast(`♟ ${now.bot.nick} teslim oldu.`)
           await localMsg($, { v: 1, t: 'resign', p: 'bot', g: now.game })
@@ -1297,8 +1306,14 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
     }
 
     let status: string
+    // Who did it, said plainly: "selin teslim oldu", not just "teslim".
+    const won = gs.winner !== null && gs.winner === side
+    const why =
+      gs.reason === 'resign' ? (won ? `${opp.nick} teslim oldu` : 'teslim oldun')
+      : gs.reason === 'time' ? (won ? `${opp.nick} süresi bitti` : 'süren bitti')
+      : gs.reason === 'left' ? `${opp.nick} oyundan ayrıldı`
+      : (REASON[gs.reason] ?? gs.reason)
     if (gs.over) {
-      const why = REASON[gs.reason] ?? gs.reason
       status = gs.winner === null ? `Berabere (${why}).` : gs.winner === side ? `Kazandın! (${why})` : `Kaybettin (${why}).`
     } else if (myTurn) status = gs.outcome.over === false && gs.outcome.check ? 'Şah! Sıra sende.' : 'Sıra sende.'
     else status = `${opp.nick} düşünüyor…`
@@ -1411,7 +1426,7 @@ async function drawPane($: $, e: Parameters<$['ui']['resolve']>[0]) {
             source={bannerSvg(
               gs.winner === null ? 'draw' : gs.winner === side ? 'win' : 'lose',
               gs.winner === null ? 'Berabere' : gs.winner === side ? 'Kazandın!' : 'Kaybettin',
-              REASON[gs.reason] ?? gs.reason,
+              why,
               560,
             )}
             alt={status}

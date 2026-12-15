@@ -243,6 +243,17 @@ export function legalMoves(pos: Position): Move[] {
   })
 }
 
+/** The legal captures and promotions alone: only those are tried for
+ * legality, which is most of what making every move costs. */
+export function noisyMoves(pos: Position): Move[] {
+  return pseudoMoves(pos).filter(m => {
+    if (!m.captured && !m.promo && m.flag !== 'ep') return false
+    const next = makeMove(pos, m)
+    const k = kingSq(next.board, pos.turn)
+    return k >= 0 && !isAttacked(next.board, k, next.turn)
+  })
+}
+
 export const toUci = (m: Move) => sqName(m.from) + sqName(m.to) + (m.promo ?? '')
 
 export function findMove(pos: Position, uci: string): Move | undefined {
